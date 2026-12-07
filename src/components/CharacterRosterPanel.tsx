@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crown, CheckCircle2, Pencil, Hourglass, EyeOff } from 'lucide-react';
+import { Crown, CheckCircle2, Pencil, Hourglass, EyeOff, Heart, Skull } from 'lucide-react';
 import { GameMode, PlayerPublicState } from '../shared/types';
 import { getAnimalMeta } from '../shared/animals';
 import { AnimalAvatar } from './AnimalAvatar';
@@ -19,6 +19,10 @@ export const CharacterRosterPanel: React.FC<Props> = ({
   drawerId,
   guessedPlayerIds,
 }) => {
+  const isDrawMode = mode === 'draw_guess' || mode === 'draw_custom';
+  const isSyncLike =
+    mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz';
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
@@ -33,10 +37,10 @@ export const CharacterRosterPanel: React.FC<Props> = ({
         {players.map((p) => {
           const animalMeta = getAnimalMeta(p.animal);
           const isMe = p.id === currentPlayerId;
-          const isDrawer = mode === 'draw_guess' && p.id === drawerId;
-          const hasGuessed = mode === 'draw_guess' && guessedPlayerIds.includes(p.id);
+          const isDrawer = isDrawMode && p.id === drawerId;
+          const hasGuessed = isDrawMode && guessedPlayerIds.includes(p.id);
           const isReady =
-            (mode === 'sync_blitz' && p.answeredCurrentRound) ||
+            (isSyncLike && p.answeredCurrentRound) ||
             (mode === 'word_guess' && p.wordSolved) ||
             hasGuessed;
 
@@ -45,7 +49,7 @@ export const CharacterRosterPanel: React.FC<Props> = ({
               key={p.id}
               className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                 isMe ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white'
-              } ${!p.connected ? 'opacity-50' : ''}`}
+              } ${!p.connected || p.eliminated ? 'opacity-55' : ''}`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <AnimalAvatar
@@ -59,12 +63,25 @@ export const CharacterRosterPanel: React.FC<Props> = ({
                     {isMe && <span className="text-[11px] font-medium text-blue-600">(Вы)</span>}
                     {p.isHost && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">{animalMeta.name}</div>
+                  <div className="text-[11px] text-slate-500 truncate flex items-center gap-2">
+                    <span>{animalMeta.name}</span>
+                    {mode === 'survival_knockout' && (
+                      <span className="inline-flex items-center gap-0.5 text-red-600 font-semibold">
+                        <Heart className="w-3 h-3 fill-red-600" />
+                        {p.lives}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               <div className="shrink-0 text-xs font-semibold">
-                {isDrawer ? (
+                {p.eliminated ? (
+                  <span className="inline-flex items-center gap-1 text-red-600">
+                    <Skull className="w-3.5 h-3.5" />
+                    Выбыл
+                  </span>
+                ) : isDrawer ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700">
                     <Pencil className="w-3.5 h-3.5" />
                     Рисует

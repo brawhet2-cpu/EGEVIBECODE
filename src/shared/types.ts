@@ -4,21 +4,31 @@ export type GameMode =
   | 'speed_quiz'
   | 'sync_blitz'
   | 'open_duel'
+  | 'survival_knockout'
+  | 'true_false_blitz'
   | 'draw_guess'
+  | 'draw_custom'
   | 'word_guess';
 
-export type RoomStatus = 'lobby' | 'playing' | 'round_reveal' | 'paused' | 'finished';
+export type RoomStatus =
+  | 'lobby'
+  | 'draw_choosing'
+  | 'playing'
+  | 'round_reveal'
+  | 'paused'
+  | 'finished';
 
 export type AccentColor = 'blue' | 'purple' | 'orange' | 'emerald' | 'red' | 'slate';
 
 export type EgeTopicFilter = {
-  taskNumber: number | 'all'; // 1..12 or 'all'
+  taskNumber: number | 'all'; // 0 (Theory) or 1..12 or 'all'
   subtopicId: string; // 'all' or specific subtopic id
 };
 
 export interface RoomSettings {
   mode: GameMode;
   topic: EgeTopicFilter;
+  includeTheory: boolean; // mix theory & formula questions into quiz/survival matches
   roundsCount: number; // number of questions or rounds
   timePerRoundSec: number; // per question/round time (10..300s)
   totalTimeSec: number; // total race duration for speed_quiz
@@ -28,9 +38,10 @@ export interface RoomSettings {
   timeoutPenalty: number; // 0 or negative if player fails to answer before timer expires
   hideLiveLeaderboard: boolean; // hide live scores during match, show animal roster instead
   shuffleOptions: boolean; // speed_quiz
-  earlyRevealOnAllAnswered: boolean; // sync_blitz
-  streakBonus: boolean; // sync_blitz & speed_quiz
+  earlyRevealOnAllAnswered: boolean; // sync_blitz / survival_knockout / true_false_blitz
+  streakBonus: boolean; // sync_blitz & speed_quiz & true_false_blitz
   cooldownAfterWrongSec: number; // open_duel
+  survivalLives: number; // starting lives for survival_knockout (1..5)
   // Draw & Guess specifics
   drawCategory: 'all' | 'geometry' | 'algebra';
   drawAutoHints: boolean;
@@ -95,12 +106,12 @@ export type DiagramSpec =
 
 export interface EgeQuestion {
   id: string;
-  taskNumber: number; // 1..12
+  taskNumber: number; // 0 (Theory & Formulas) or 1..12
   taskTitle: string;
   subtopicId: string;
   subtopicTitle: string;
   prompt: string;
-  options: string[]; // 4 options (used in speed_quiz and sync_blitz)
+  options: string[]; // 4 options (used in speed_quiz, sync_blitz, survival_knockout)
   correctAnswer: string; // canonical numeric or short answer string
   acceptableAnswers?: string[]; // alternative equivalent formats e.g. "0.5", "0,5"
   explanation: string;
@@ -110,9 +121,18 @@ export interface EgeQuestion {
 export interface DrawPromptItem {
   id: string;
   word: string;
+  aliases?: string[]; // alternative keywords and math formulas e.g. "y=ax^2+bx+c"
   category: 'geometry' | 'algebra';
   categoryLabel: string;
   hint: string;
+}
+
+export interface TrueFalseItem {
+  id: string;
+  statement: string;
+  isTrue: boolean;
+  topicLabel: string;
+  explanation: string;
 }
 
 export interface WordGuessItem {
@@ -161,10 +181,13 @@ export interface PlayerPublicState {
   speedIndex: number;
   speedFinished: boolean;
   speedQuestionEndsAt: number;
-  // Sync blitz / Open duel per-round flags
+  // Sync blitz / Open duel / Survival / TrueFalse per-round flags
   answeredCurrentRound: boolean;
   lastAnswerCorrect: boolean | null;
   cooldownUntil: number;
+  // Survival knockout state
+  lives: number;
+  eliminated: boolean;
   // Word guess per-player state
   wordRevealedLetters: string[];
   wordMistakes: number;
@@ -193,14 +216,17 @@ export interface RoomPublicState {
   pauseRemainingMs: number;
   // Current content (sanitized — no correctAnswer leaked during active round!)
   syncQuestion: Omit<EgeQuestion, 'correctAnswer' | 'acceptableAnswers' | 'explanation'> | null;
-  // For speed_quiz, server sends only the player's current question or full sanitized list
+  // For speed_quiz, server sends sanitized list
   speedQuestions: Omit<EgeQuestion, 'correctAnswer' | 'acceptableAnswers' | 'explanation'>[];
-  // Draw & Guess state
+  // True/False Blitz statement
+  trueFalseStatement: Omit<TrueFalseItem, 'isTrue' | 'explanation'> | null;
+  // Draw & Guess / Draw Custom state
   drawerId: string | null;
   drawCategoryLabel: string | null;
   drawMaskedWord: string | null;
   drawSecretWord: string | null; // only populated for the drawer or during reveal!
   drawHintText: string | null;
+  drawChoices: DrawPromptItem[] | null; // 3 options shown only to drawer during draw_choosing
   strokes: DrawStroke[];
   guessedPlayerIds: string[];
   // Word Guess state

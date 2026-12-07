@@ -26,18 +26,23 @@ const MODE_ORDER: GameMode[] = [
   'speed_quiz',
   'sync_blitz',
   'open_duel',
+  'survival_knockout',
+  'true_false_blitz',
   'draw_guess',
+  'draw_custom',
   'word_guess',
 ];
 
-
 // Split starting offsets from a single central button
 const SPLIT_ORIGINS = [
-  { x: 140, y: 95 },
-  { x: 0, y: 110 },
-  { x: -140, y: 95 },
-  { x: 90, y: -70 },
-  { x: -90, y: -70 },
+  { x: 160, y: 100 },
+  { x: 60, y: 110 },
+  { x: -60, y: 110 },
+  { x: -160, y: 100 },
+  { x: 160, y: -80 },
+  { x: 60, y: -90 },
+  { x: -60, y: -90 },
+  { x: -160, y: -80 },
 ];
 
 export const CreateRoomModal: React.FC<Props> = ({
@@ -87,7 +92,22 @@ export const CreateRoomModal: React.FC<Props> = ({
       patch.wrongPenalty = 0;
       patch.timeoutPenalty = 0;
       patch.hideLiveLeaderboard = false;
-    } else if (mode === 'draw_guess') {
+    } else if (mode === 'survival_knockout') {
+      patch.correctPoints = 10;
+      patch.wrongPenalty = 0;
+      patch.timeoutPenalty = 0;
+      patch.roundsCount = 12;
+      patch.timePerRoundSec = 45;
+      patch.survivalLives = 3;
+      patch.hideLiveLeaderboard = false;
+    } else if (mode === 'true_false_blitz') {
+      patch.correctPoints = 5;
+      patch.wrongPenalty = -2;
+      patch.timeoutPenalty = -1;
+      patch.roundsCount = 10;
+      patch.timePerRoundSec = 20;
+      patch.hideLiveLeaderboard = true;
+    } else if (mode === 'draw_guess' || mode === 'draw_custom') {
       patch.correctPoints = 10;
       patch.wrongPenalty = 0;
       patch.timeoutPenalty = 0;
@@ -132,7 +152,7 @@ export const CreateRoomModal: React.FC<Props> = ({
     >
       {/* PHASE 1–3: GPU-composited split from button into crisp rectangular mode windows */}
       {(phase === 'splitting' || phase === 'bubbles' || phase === 'popping') && (
-        <div className="relative w-full max-w-5xl py-8 flex flex-col items-center">
+        <div className="relative w-full max-w-6xl py-6 flex flex-col items-center">
           <div className="w-full flex items-center justify-between mb-6 px-2">
             <div className="text-white">
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold">
@@ -153,7 +173,7 @@ export const CreateRoomModal: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 w-full items-stretch justify-items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full items-stretch justify-items-center">
             {MODE_ORDER.map((modeKey, idx) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];

@@ -5,8 +5,22 @@ import {
   EgeTopicFilter,
   WordGuessItem,
 } from './types';
+import { EXTRA_EGE_AND_THEORY_QUESTIONS } from './egeExtraQuestions';
+export { TRUE_FALSE_ITEMS } from './trueFalseData';
 
 export const EGE_TASK_CATEGORIES: EgeTaskCategoryMeta[] = [
+  {
+    taskNumber: 0,
+    title: 'Теория и формулы',
+    shortTitle: '№0 Теория',
+    accent: 'purple',
+    subtopics: [
+      { id: 'all', title: 'Вся теория и формулы ЕГЭ' },
+      { id: 'powers_logs', title: 'Свойства степеней и логарифмов' },
+      { id: 'trig_deriv', title: 'Тригонометрия и производные' },
+      { id: 'geom_theorems', title: 'Теоремы геометрии и векторы' },
+    ],
+  },
   {
     taskNumber: 1,
     title: 'Планиметрия',
@@ -122,7 +136,7 @@ export const EGE_TASK_CATEGORIES: EgeTaskCategoryMeta[] = [
   },
 ];
 
-export const EGE_QUESTIONS: EgeQuestion[] = [
+const BASE_EGE_QUESTIONS: EgeQuestion[] = [
   // ==================== ЗАДАНИЕ 1: ПЛАНИМЕТРИЯ (19 задач) ====================
   {
     id: 'ege1-tri-1',
@@ -1786,27 +1800,236 @@ export const EGE_QUESTIONS: EgeQuestion[] = [
   },
 ];
 
+export const EGE_QUESTIONS: EgeQuestion[] = [
+  ...BASE_EGE_QUESTIONS,
+  ...EXTRA_EGE_AND_THEORY_QUESTIONS,
+];
+
 export const DRAW_PROMPTS: DrawPromptItem[] = [
-  { id: 'd1', word: 'парабола', category: 'algebra', categoryLabel: 'Алгебра и графики', hint: 'Квадратичная функция y = x²' },
-  { id: 'd2', word: 'биссектриса', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Делит угол строго пополам' },
-  { id: 'd3', word: 'касательная', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Имеет ровно одну общую точку с окружностью или кривой' },
-  { id: 'd4', word: 'гипербола', category: 'algebra', categoryLabel: 'Алгебра и графики', hint: 'График обратной пропорциональности y = k/x' },
-  { id: 'd5', word: 'трапеция', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Четырёхугольник, у которого две стороны параллельны' },
-  { id: 'd6', word: 'пирамида', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Многогранник с основанием и общей вершиной' },
-  { id: 'd7', word: 'цилиндр', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Тело вращения с двумя круглыми основаниями' },
-  { id: 'd8', word: 'синусоида', category: 'algebra', categoryLabel: 'Алгебра и графики', hint: 'Волнообразный график тригонометрической функции' },
-  { id: 'd9', word: 'вектор', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Направленный отрезок со стрелкой' },
-  { id: 'd10', word: 'ромб', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Параллелограмм, у которого все стороны равны' },
-  { id: 'd11', word: 'конус', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Тело вращения, напоминающее колпак' },
-  { id: 'd12', word: 'асимптота', category: 'algebra', categoryLabel: 'Алгебра и графики', hint: 'Прямая, к которой график приближается бесконечно близко' },
-  { id: 'd13', word: 'хорда', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Отрезок, соединяющий две точки окружности' },
-  { id: 'd14', word: 'медиана', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Соединяет вершину треугольника с серединой противоположной стороны' },
-  { id: 'd15', word: 'гипотенуза', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Самая длинная сторона прямоугольного треугольника' },
-  { id: 'd16', word: 'логарифм', category: 'algebra', categoryLabel: 'Алгебра и графики', hint: 'Показатель степени, в которую нужно возвести основание' },
-  { id: 'd17', word: 'экстремум', category: 'algebra', categoryLabel: 'Алгебра и графики', hint: 'Точка локального максимума или минимума на графике' },
-  { id: 'd18', word: 'призма', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Многогранник с двумя равными параллельными основаниями' },
-  { id: 'd19', word: 'перпендикуляр', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Пересечение двух прямых под углом 90°' },
-  { id: 'd20', word: 'сектор', category: 'geometry', categoryLabel: 'Геометрия и фигуры', hint: 'Кусок круга, ограниченный двумя радиусами и дугой' },
+  {
+    id: 'd1',
+    word: 'парабола',
+    aliases: ['y=ax^2+bx+c', 'y=x^2', 'f(x)=ax^2+bx+c', 'ax^2+bx+c', 'квадратичная функция', 'график квадратичной функции'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Квадратичная функция y = ax² + bx + c',
+  },
+  {
+    id: 'd2',
+    word: 'биссектриса',
+    aliases: ['делит угол пополам'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Делит угол строго пополам',
+  },
+  {
+    id: 'd3',
+    word: 'касательная',
+    aliases: ['y=kx+b', 'y=f(x0)+f\'(x0)(x-x0)', 'прямая касания'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Имеет ровно одну общую точку с окружностью или кривой',
+  },
+  {
+    id: 'd4',
+    word: 'гипербола',
+    aliases: ['y=k/x', 'y=1/x', 'f(x)=k/x', 'обратная пропорциональность'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'График обратной пропорциональности y = k/x',
+  },
+  {
+    id: 'd5',
+    word: 'трапеция',
+    aliases: ['равнобедренная трапеция', 'прямоугольная трапеция', 's=(a+b)/2*h'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Четырёхугольник, у которого две стороны параллельны',
+  },
+  {
+    id: 'd6',
+    word: 'пирамида',
+    aliases: ['тетраэдр', 'v=1/3sh', 'правильная пирамида'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Многогранник с основанием и общей вершиной',
+  },
+  {
+    id: 'd7',
+    word: 'цилиндр',
+    aliases: ['v=pir^2h', 'тело вращения'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Тело вращения с двумя круглыми основаниями',
+  },
+  {
+    id: 'd8',
+    word: 'синусоида',
+    aliases: ['y=sinx', 'y=sin(x)', 'sinx', 'sin(x)', 'синус', 'график синуса'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Волнообразный график функции y = sin x',
+  },
+  {
+    id: 'd9',
+    word: 'вектор',
+    aliases: ['направленный отрезок', 'ab', 'a=(x;y)'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Направленный отрезок со стрелкой',
+  },
+  {
+    id: 'd10',
+    word: 'ромб',
+    aliases: ['s=d1*d2/2', 'квадрат'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Параллелограмм, у которого все стороны равны',
+  },
+  {
+    id: 'd11',
+    word: 'конус',
+    aliases: ['v=1/3pir^2h', 'образующая'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Тело вращения с круглым основанием и вершиной',
+  },
+  {
+    id: 'd12',
+    word: 'асимптота',
+    aliases: ['вертикальная асимптота', 'горизонтальная асимптота'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Прямая, к которой график приближается бесконечно близко',
+  },
+  {
+    id: 'd13',
+    word: 'хорда',
+    aliases: ['отрезок в окружности'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Отрезок, соединяющий две точки окружности',
+  },
+  {
+    id: 'd14',
+    word: 'медиана',
+    aliases: ['2:1', 'середина стороны'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Соединяет вершину треугольника с серединой противоположной стороны',
+  },
+  {
+    id: 'd15',
+    word: 'гипотенуза',
+    aliases: ['c^2=a^2+b^2', 'a^2+b^2=c^2', 'теорема пифагора'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Самая длинная сторона прямоугольного треугольника',
+  },
+  {
+    id: 'd16',
+    word: 'логарифм',
+    aliases: ['log', 'log_a(b)', 'logab', 'y=logx', 'y=log_a(x)', 'lnx', 'ln(x)'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Показатель степени log_a(b)',
+  },
+  {
+    id: 'd17',
+    word: 'экстремум',
+    aliases: ['максимум', 'минимум', 'точка максимума', 'точка минимума', 'f\'(x)=0'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Точка локального максимума или минимума на графике',
+  },
+  {
+    id: 'd18',
+    word: 'призма',
+    aliases: ['v=sh', 'параллелепипед'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Многогранник с двумя равными параллельными основаниями',
+  },
+  {
+    id: 'd19',
+    word: 'перпендикуляр',
+    aliases: ['высота', '90 градусов', 'прямой угол', 'a*b=0'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Пересечение двух прямых под углом 90°',
+  },
+  {
+    id: 'd20',
+    word: 'сектор',
+    aliases: ['круговой сектор', 'дуга'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Кусок круга, ограниченный двумя радиусами и дугой',
+  },
+  {
+    id: 'd21',
+    word: 'косинусоида',
+    aliases: ['y=cosx', 'y=cos(x)', 'cosx', 'cos(x)', 'косинус', 'график косинуса'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Волнообразный график функции y = cos x',
+  },
+  {
+    id: 'd22',
+    word: 'экспонента',
+    aliases: ['y=e^x', 'e^x', 'показательная функция', 'y=a^x'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'График показательной функции y = e^x',
+  },
+  {
+    id: 'd23',
+    word: 'окружность',
+    aliases: ['круг', 'x^2+y^2=r^2', 'c=2pir', 's=pir^2'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Замкнутая кривая, заданная уравнением x² + y² = R²',
+  },
+  {
+    id: 'd24',
+    word: 'прямая',
+    aliases: ['линейная функция', 'y=kx+b', 'kx+b', 'f(x)=kx+b'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'График линейной функции y = kx + b',
+  },
+  {
+    id: 'd25',
+    word: 'шар',
+    aliases: ['сфера', 'v=4/3pir^3', 's=4pir^2'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Пространственное тело, ограниченное сферой',
+  },
+  {
+    id: 'd26',
+    word: 'производная',
+    aliases: ['f\'(x)', 'y\'', 'дифференциал', 'скорость изменения'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Скорость изменения функции f′(x) и угловой коэффициент касательной',
+  },
+  {
+    id: 'd27',
+    word: 'интеграл',
+    aliases: ['первообразная', 'площадь криволинейной трапеции', 'ньютон-лейбниц'],
+    category: 'algebra',
+    categoryLabel: 'Алгебра и графики',
+    hint: 'Площадь фигуры под графиком функции',
+  },
+  {
+    id: 'd28',
+    word: 'параллелограмм',
+    aliases: ['s=a*h', 'противоположные стороны параллельны'],
+    category: 'geometry',
+    categoryLabel: 'Геометрия и фигуры',
+    hint: 'Четырёхугольник с попарно параллельными сторонами',
+  },
 ];
 
 export const WORD_GUESS_ITEMS: WordGuessItem[] = [
@@ -1959,30 +2182,51 @@ export function shuffleArray<T>(arr: T[]): T[] {
 export function selectEgeQuestions(
   filter: EgeTopicFilter,
   count: number,
-  shuffleOptions: boolean
+  shuffleOptions: boolean,
+  includeTheory = true,
+  excludeBaseIds?: Set<string>
 ): EgeQuestion[] {
   let pool = EGE_QUESTIONS.filter((q) => {
-    if (filter.taskNumber !== 'all' && q.taskNumber !== filter.taskNumber) {
-      return false;
+    if (filter.taskNumber !== 'all') {
+      if (q.taskNumber !== filter.taskNumber) return false;
+      if (filter.subtopicId !== 'all' && q.subtopicId !== filter.subtopicId) return false;
+      return true;
     }
-    if (
-      filter.taskNumber !== 'all' &&
-      filter.subtopicId !== 'all' &&
-      q.subtopicId !== filter.subtopicId
-    ) {
-      return false;
-    }
+    // When taskNumber === 'all': include task 0 only if includeTheory is enabled
+    if (q.taskNumber === 0 && !includeTheory) return false;
     return true;
   });
+
+  // If user chose a specific task (1..12) AND enabled includeTheory, blend in theory questions (~25%)
+  if (filter.taskNumber !== 'all' && filter.taskNumber !== 0 && includeTheory) {
+    const theoryPool = EGE_QUESTIONS.filter((q) => q.taskNumber === 0);
+    const mixedTheoryCount = Math.max(1, Math.round(pool.length * 0.3));
+    pool = [...pool, ...shuffleArray(theoryPool).slice(0, mixedTheoryCount)];
+  }
 
   if (pool.length === 0) {
     pool = [...EGE_QUESTIONS];
   }
 
+  // Prioritize questions NOT yet used in this room session so tasks don't repeat
+  const freshPool =
+    excludeBaseIds && excludeBaseIds.size > 0
+      ? pool.filter((q) => !excludeBaseIds.has(q.id))
+      : pool;
+
   let selected: EgeQuestion[] = [];
+  if (freshPool.length > 0) {
+    selected.push(...shuffleArray(freshPool));
+  }
+
   while (selected.length < count) {
-    const batch = shuffleArray(pool);
-    selected = selected.concat(batch);
+    const usedInPick = new Set(selected.map((s) => s.id));
+    const remainingPool = pool.filter((q) => !usedInPick.has(q.id));
+    if (remainingPool.length > 0) {
+      selected = selected.concat(shuffleArray(remainingPool));
+    } else {
+      selected = selected.concat(shuffleArray(pool));
+    }
   }
   selected = selected.slice(0, count);
 
@@ -2018,6 +2262,38 @@ export function normalizeRussianWord(raw: string): string {
     .toUpperCase()
     .replace(/Ё/g, 'Е')
     .replace(/\s+/g, ' ');
+}
+
+export function normalizeDrawFormulaOrWord(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
+    .replace(/−/g, '-')
+    .replace(/[·×*]/g, '')
+    .replace(/\s+/g, '');
+}
+
+export function isDrawAnswerCorrect(
+  prompt: { word: string; aliases?: string[] },
+  userInput: string
+): boolean {
+  const normWord = normalizeRussianWord(userInput);
+  if (normWord && normWord === normalizeRussianWord(prompt.word)) return true;
+
+  const normExpr = normalizeDrawFormulaOrWord(userInput);
+  if (!normExpr) return false;
+
+  if (normalizeDrawFormulaOrWord(prompt.word) === normExpr) return true;
+  if (prompt.aliases) {
+    return prompt.aliases.some((alias) => {
+      if (normalizeRussianWord(alias) === normWord) return true;
+      return normalizeDrawFormulaOrWord(alias) === normExpr;
+    });
+  }
+  return false;
 }
 
 export function formatMaskFromWord(word: string, revealed: Set<string>): string {

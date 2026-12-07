@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BookCheck,
   Compass,
   MoveUpRight,
   Box,
@@ -15,12 +16,16 @@ import {
   Zap,
   Clock,
   Keyboard,
+  HeartPulse,
+  Scale,
   Pencil,
+  PenTool,
   BookOpen,
 } from 'lucide-react';
 import { GameMode } from '../shared/types';
 
 export const EGE_TASK_ICONS: Record<number, React.ReactNode> = {
+  0: <BookCheck className="w-4 h-4" />,
   1: <Compass className="w-4 h-4" />,
   2: <MoveUpRight className="w-4 h-4" />,
   3: <Box className="w-4 h-4" />,
@@ -39,6 +44,9 @@ export const GAME_MODE_ICONS: Record<GameMode, React.ReactNode> = {
   speed_quiz: <Zap className="w-5 h-5" />,
   sync_blitz: <Clock className="w-5 h-5" />,
   open_duel: <Keyboard className="w-5 h-5" />,
+  survival_knockout: <HeartPulse className="w-5 h-5" />,
+  true_false_blitz: <Scale className="w-5 h-5" />,
   draw_guess: <Pencil className="w-5 h-5" />,
+  draw_custom: <PenTool className="w-5 h-5" />,
   word_guess: <BookOpen className="w-5 h-5" />,
 };

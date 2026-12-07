@@ -8,6 +8,10 @@ import {
   Send,
   CheckCircle2,
   Eye,
+  AlertTriangle,
+  Sparkles,
+  PenTool,
+  Hourglass,
 } from 'lucide-react';
 import { DrawStroke, PlayerPublicState, RoomPublicState } from '../../shared/types';
 import { RoundTimerBar } from '../RoundTimerBar';
@@ -16,6 +20,9 @@ import { soundEngine } from '../../utils/sound';
 interface Props {
   room: RoomPublicState;
   me: PlayerPublicState | undefined;
+  wordAlert?: string | null;
+  onChooseWord: (promptId: string) => void;
+  onSetCustomWord: (word: string) => void;
   onStartStroke: (stroke: DrawStroke) => void;
   onAppendStroke: (id: string, point: { x: number; y: number }) => void;
   onUndo: () => void;
@@ -35,6 +42,9 @@ const LIMITED_COLORS = ['#0F172A', '#2563EB', '#DC2626'];
 export const DrawGuessView: React.FC<Props> = ({
   room,
   me,
+  wordAlert,
+  onChooseWord,
+  onSetCustomWord,
   onStartStroke,
   onAppendStroke,
   onUndo,
@@ -45,18 +55,32 @@ export const DrawGuessView: React.FC<Props> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const localStrokesRef = useRef<DrawStroke[]>([]);
   const activeStrokeIdRef = useRef<string | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
   const isDrawingRef = useRef(false);
+  const lastSentPointRef = useRef<{ x: number; y: number } | null>(null);
 
   const [brushColor, setBrushColor] = useState('#0F172A');
   const [brushWidth, setBrushWidth] = useState(5);
   const [isEraser, setIsEraser] = useState(false);
   const [guessInput, setGuessInput] = useState('');
+  const [customWordInput, setCustomWordInput] = useState('');
 
+  const isCustomMode = room.settings.mode === 'draw_custom';
+  const isChoosing = room.status === 'draw_choosing';
   const isDrawer = me?.id === room.drawerId;
   const hasGuessed = me ? room.guessedPlayerIds.includes(me.id) : false;
   const isReveal = room.status === 'round_reveal';
   const palette = room.settings.drawLimitedPalette ? LIMITED_COLORS : FULL_COLORS;
   const drawerName = room.players.find((p) => p.id === room.drawerId)?.name ?? 'Участник';
+
+  useEffect(() => {
+    setCustomWordInput('');
+    setGuessInput('');
+    isDrawingRef.current = false;
+    activeStrokeIdRef.current = null;
+    activePointerIdRef.current = null;
+    lastSentPointRef.current = null;
+  }, [room.currentRound, room.status]);
 
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -92,47 +116,75 @@ export const DrawGuessView: React.FC<Props> = ({
       ctx.lineJoin = 'round';
 
       const first = stroke.points[0];
-      ctx.moveTo(first.x * canvas.width, first.y * canvas.height);
+      const fx = first.x * canvas.width;
+      const fy = first.y * canvas.height;
+      ctx.moveTo(fx, fy);
+
       if (stroke.points.length === 1) {
-        ctx.lineTo(first.x * canvas.width + 0.1, first.y * canvas.height + 0.1);
+        ctx.lineTo(fx + 0.1, fy + 0.1);
+      } else if (stroke.points.length === 2) {
+        const second = stroke.points[1];
+        ctx.lineTo(second.x * canvas.width, second.y * canvas.height);
       } else {
-        for (let i = 1; i < stroke.points.length; i++) {
-          ctx.lineTo(stroke.points[i].x * canvas.width, stroke.points[i].y * canvas.height);
+        for (let i = 1; i < stroke.points.length - 1; i++) {
+          const p1 = stroke.points[i];
+          const p2 = stroke.points[i + 1];
+          const xc = ((p1.x + p2.x) * 0.5) * canvas.width;
+          const yc = ((p1.y + p2.y) * 0.5) * canvas.height;
+          ctx.quadraticCurveTo(p1.x * canvas.width, p1.y * canvas.height, xc, yc);
         }
+        const last = stroke.points[stroke.points.length - 1];
+        ctx.lineTo(last.x * canvas.width, last.y * canvas.height);
       }
       ctx.stroke();
     }
   }, []);
 
-  // Sync authoritative server strokes
+  // Sync authoritative server strokes WITHOUT clobbering the drawer's active live stroke
   useEffect(() => {
-    localStrokesRef.current = room.strokes.map((s) => ({
-      ...s,
-      points: [...s.points],
-    }));
+    const activeId = activeStrokeIdRef.current;
+    const localActive =
+      isDrawingRef.current && activeId
+        ? localStrokesRef.current.find((s) => s.id === activeId)
+        : undefined;
+
+    const synced = room.strokes.map((s) => {
+      if (localActive && s.id === activeId && localActive.points.length >= s.points.length) {
+        return { ...localActive, points: [...localActive.points] };
+      }
+      return { ...s, points: [...s.points] };
+    });
+
+    if (localActive && !synced.some((s) => s.id === localActive.id)) {
+      synced.push({ ...localActive, points: [...localActive.points] });
+    }
+
+    localStrokesRef.current = synced;
     redrawCanvas();
   }, [room.strokes, redrawCanvas]);
 
-  // Listen to real-time incremental stroke stream
+  // Listen to real-time incremental stroke stream from other participants
   useEffect(() => {
     const unsub = onDrawStream((type, payload) => {
       if (type === 'start') {
         const stroke = payload as DrawStroke;
+        if (stroke.playerId === me?.id || stroke.id === activeStrokeIdRef.current) return;
         if (!localStrokesRef.current.some((s) => s.id === stroke.id)) {
           localStrokesRef.current.push({ ...stroke, points: [...stroke.points] });
           redrawCanvas();
         }
       } else if (type === 'append') {
         const { id, point } = payload as { id: string; point: { x: number; y: number } };
+        if (id === activeStrokeIdRef.current) return;
         const target = localStrokesRef.current.find((s) => s.id === id);
-        if (target) {
+        if (target && target.playerId !== me?.id) {
           target.points.push(point);
           redrawCanvas();
         }
       }
     });
     return unsub;
-  }, [onDrawStream, redrawCanvas]);
+  }, [onDrawStream, redrawCanvas, me?.id]);
 
   useEffect(() => {
     if (hasGuessed) {
@@ -144,6 +196,7 @@ export const DrawGuessView: React.FC<Props> = ({
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
     return {
       x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
       y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
@@ -152,11 +205,23 @@ export const DrawGuessView: React.FC<Props> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawer || room.status !== 'playing' || !me) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // Ignore secondary touches / multi-touch so strokes never jump between two fingers
+    if (isDrawingRef.current && activePointerIdRef.current !== null) return;
+
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unsupported
+    }
+
     const pt = getNormalizedPoint(e);
     const id = `str_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    activePointerIdRef.current = e.pointerId;
     activeStrokeIdRef.current = id;
     isDrawingRef.current = true;
+    lastSentPointRef.current = pt;
 
     const stroke: DrawStroke = {
       id,
@@ -172,19 +237,46 @@ export const DrawGuessView: React.FC<Props> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current || !activeStrokeIdRef.current || !isDrawer) return;
+    if (
+      !isDrawingRef.current ||
+      !activeStrokeIdRef.current ||
+      !isDrawer ||
+      activePointerIdRef.current !== e.pointerId
+    ) {
+      return;
+    }
     const pt = getNormalizedPoint(e);
+    const prev = lastSentPointRef.current;
+    if (prev) {
+      const dx = pt.x - prev.x;
+      const dy = pt.y - prev.y;
+      if (dx * dx + dy * dy < 0.000004) return;
+    }
+
     const target = localStrokesRef.current.find((s) => s.id === activeStrokeIdRef.current);
     if (target) {
       target.points.push(pt);
+      lastSentPointRef.current = pt;
       redrawCanvas();
       onAppendStroke(activeStrokeIdRef.current, pt);
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
+      return;
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
     isDrawingRef.current = false;
     activeStrokeIdRef.current = null;
+    activePointerIdRef.current = null;
+    lastSentPointRef.current = null;
   };
 
   const handleGuessSubmit = (e: React.FormEvent) => {
@@ -193,6 +285,129 @@ export const DrawGuessView: React.FC<Props> = ({
     onGuess(guessInput);
     setGuessInput('');
   };
+
+  const handleCustomWordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customWordInput.trim() || !isDrawer || !isChoosing) return;
+    onSetCustomWord(customWordInput);
+  };
+
+  // Pre-round selection stage: drawer picks 1 of 3 words or writes custom word
+  if (isChoosing) {
+    return (
+      <div className="space-y-4">
+        <RoundTimerBar
+          roundEndsAt={room.roundEndsAt}
+          durationSec={isCustomMode ? 25 : 15}
+          status={room.status}
+          pauseRemainingMs={room.pauseRemainingMs}
+          label={isCustomMode ? 'Время на ввод слова' : 'Выбор слова художником'}
+        />
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                {isCustomMode ? <PenTool className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {isDrawer
+                    ? isCustomMode
+                      ? 'Загадайте слово для рисунка'
+                      : 'Выберите, что будете рисовать'
+                    : `Художник ${drawerName} готовится к раунду`}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Раунд {room.currentRound + 1} из {room.totalRounds}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {isDrawer ? (
+            isCustomMode ? (
+              <form onSubmit={handleCustomWordSubmit} className="space-y-4 max-w-xl">
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3 text-amber-950">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-1 leading-relaxed">
+                    <div className="font-bold">
+                      Важное правило: пишите слово грамотно, без опечаток и понятно для всех!
+                    </div>
+                    <p className="text-amber-900">
+                      Игроки будут вводить ответ вручную, а буквы загаданного слова будут
+                      постепенно открываться сами по мере истечения таймера.
+                    </p>
+                  </div>
+                </div>
+
+                {wordAlert && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+                    {wordAlert}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={32}
+                    autoFocus
+                    value={customWordInput}
+                    onChange={(e) => setCustomWordInput(e.target.value)}
+                    placeholder="Например: парабола, биссектриса, косинус..."
+                    className="flex-1 px-4 py-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={customWordInput.trim().length < 2}
+                    className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    Начать рисовать
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-600">
+                  Нажмите на один из 3 вариантов, чтобы сразу открыть холст:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {(room.drawChoices ?? []).map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      onClick={() => onChooseWord(choice.id)}
+                      className="text-left p-4 rounded-xl border-2 border-slate-200 hover:border-emerald-600 hover:bg-emerald-50/40 transition-all active:scale-[0.98] cursor-pointer space-y-1.5"
+                    >
+                      <div className="text-[11px] font-semibold text-emerald-700">
+                        {choice.categoryLabel}
+                      </div>
+                      <div className="text-base font-extrabold text-slate-900">{choice.word}</div>
+                      <div className="text-xs text-slate-500 leading-snug">{choice.hint}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="py-8 flex flex-col items-center justify-center text-center gap-2 text-slate-500">
+              <Hourglass className="w-7 h-7 text-emerald-600" />
+              <div className="text-sm font-semibold text-slate-800">
+                {isCustomMode
+                  ? `${drawerName} придумывает слово для эскиза…`
+                  : `${drawerName} выбирает один из 3 терминов…`}
+              </div>
+              <div className="text-xs text-slate-500">
+                Как только слово будет выбрано, откроется холст и начнётся раунд.
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -233,13 +448,20 @@ export const DrawGuessView: React.FC<Props> = ({
             <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-2">
               <Eye className="w-3.5 h-3.5 shrink-0" />
               <span>
-                Подсказка для вас: <strong>{room.drawHintText}</strong> (не пишите буквы и цифры на холсте)
+                Подсказка для вас: <strong>{room.drawHintText}</strong> (не пишите буквы и цифры на
+                холсте)
               </span>
             </div>
           )}
 
+          {!isDrawer && isCustomMode && room.status === 'playing' && (
+            <div className="text-[11px] text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-3 py-1.5">
+              Буквы в маске сверху открываются автоматически по мере истечения времени.
+            </div>
+          )}
+
           {/* Drawing Canvas */}
-          <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-white touch-none">
+          <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-white touch-none select-none">
             <canvas
               ref={canvasRef}
               width={800}
@@ -248,7 +470,8 @@ export const DrawGuessView: React.FC<Props> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              className={`w-full h-auto block ${
+              onLostPointerCapture={handlePointerUp}
+              className={`w-full h-auto block touch-none ${
                 isDrawer && room.status === 'playing' ? 'cursor-crosshair' : 'cursor-default'
               }`}
             />
@@ -381,7 +604,11 @@ export const DrawGuessView: React.FC<Props> = ({
                     disabled={room.status !== 'playing'}
                     value={guessInput}
                     onChange={(e) => setGuessInput(e.target.value)}
-                    placeholder="Введите термин..."
+                    placeholder={
+                      isCustomMode
+                        ? 'Введите загаданное слово...'
+                        : 'Слово или формула (напр. y=ax^2+bx+c)...'
+                    }
                     maxLength={60}
                     className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />

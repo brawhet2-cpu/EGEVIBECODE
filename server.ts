@@ -7,9 +7,11 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import {
   DRAW_PROMPTS,
+  TRUE_FALSE_ITEMS,
   WORD_GUESS_ITEMS,
   formatMaskFromWord,
   isCorrectAnswer,
+  isDrawAnswerCorrect,
   normalizeRussianWord,
   selectEgeQuestions,
   shuffleArray,
@@ -27,6 +29,7 @@ import {
   RoomSettings,
   RoomStatus,
   RoundRevealInfo,
+  TrueFalseItem,
   WordGuessItem,
 } from './src/shared/types';
 
@@ -38,7 +41,10 @@ const ALLOWED_MODES: GameMode[] = [
   'speed_quiz',
   'sync_blitz',
   'open_duel',
+  'survival_knockout',
+  'true_false_blitz',
   'draw_guess',
+  'draw_custom',
   'word_guess',
 ];
 
@@ -62,10 +68,14 @@ interface InternalRoom {
   pauseRemainingMs: number;
   // Content pools
   questions: EgeQuestion[];
+  usedQuestionIds: Set<string>;
+  trueFalseItems: TrueFalseItem[];
   drawPrompts: DrawPromptItem[];
   wordItems: WordGuessItem[];
   // Draw state
   drawerId: string | null;
+  drawChoiceOptions: DrawPromptItem[];
+  activeDrawPrompt: DrawPromptItem | null;
   strokes: DrawStroke[];
   guessedPlayerIds: Set<string>;
   drawRevealedIndices: Set<number>;
@@ -126,7 +136,7 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     raw?.topic?.taskNumber === 'all'
       ? 'all'
       : typeof raw?.topic?.taskNumber === 'number' &&
-          raw.topic.taskNumber >= 1 &&
+          raw.topic.taskNumber >= 0 &&
           raw.topic.taskNumber <= 12
         ? Math.floor(raw.topic.taskNumber)
         : 'all';
@@ -141,10 +151,13 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     return Math.min(max, Math.max(min, val));
   };
 
-  const defaultCorrect = mode === 'open_duel' ? 1 : 10;
+  const defaultCorrect = mode === 'open_duel' ? 1 : mode === 'true_false_blitz' ? 5 : 10;
   const defaultWrong = mode === 'open_duel' ? -1 : 0;
   const defaultHideBoard =
-    mode === 'sync_blitz' || mode === 'draw_guess' || mode === 'word_guess';
+    mode === 'sync_blitz' ||
+    mode === 'draw_guess' ||
+    mode === 'draw_custom' ||
+    mode === 'word_guess';
 
   const rawWrong = clamp(raw?.wrongPenalty, -50, 0, defaultWrong);
   const rawTimeout = clamp(raw?.timeoutPenalty, -50, 0, 0);
@@ -152,8 +165,14 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
   return {
     mode,
     topic: { taskNumber, subtopicId },
+    includeTheory: typeof raw?.includeTheory === 'boolean' ? raw.includeTheory : true,
     roundsCount: clamp(raw?.roundsCount, 3, 25, 8),
-    timePerRoundSec: clamp(raw?.timePerRoundSec, 10, 300, 60),
+    timePerRoundSec: clamp(
+      raw?.timePerRoundSec,
+      10,
+      300,
+      mode === 'true_false_blitz' ? 20 : 60
+    ),
     totalTimeSec: clamp(raw?.totalTimeSec, 60, 1200, 180),
     perQuestionTimerEnabled: Boolean(raw?.perQuestionTimerEnabled),
     correctPoints: Math.round(clamp(raw?.correctPoints, 1, 100, defaultCorrect)),
@@ -167,6 +186,7 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     earlyRevealOnAllAnswered: raw?.earlyRevealOnAllAnswered !== false,
     streakBonus: raw?.streakBonus !== false,
     cooldownAfterWrongSec: clamp(raw?.cooldownAfterWrongSec, 0, 10, 3),
+    survivalLives: Math.round(clamp(raw?.survivalLives, 1, 5, 3)),
     drawCategory:
       raw?.drawCategory === 'geometry' || raw?.drawCategory === 'algebra'
         ? raw.drawCategory
@@ -231,6 +251,8 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
     answeredCurrentRound: p.answeredCurrentRound,
     lastAnswerCorrect: p.lastAnswerCorrect,
     cooldownUntil: p.cooldownUntil,
+    lives: p.lives,
+    eliminated: p.eliminated,
     wordRevealedLetters: Array.from(p.wordRevealedSet),
     wordMistakes: p.wordMistakes,
     wordSolved: p.wordSolved,
@@ -239,13 +261,27 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
   const mode = room.settings.mode;
   let syncQuestion: RoomPublicState['syncQuestion'] = null;
   let speedQuestions: RoomPublicState['speedQuestions'] = [];
+  let trueFalseStatement: RoomPublicState['trueFalseStatement'] = null;
 
   if (room.status !== 'lobby') {
     if (mode === 'speed_quiz') {
       speedQuestions = room.questions.map(sanitizeQuestionForClient);
-    } else if (mode === 'sync_blitz' || mode === 'open_duel') {
+    } else if (
+      mode === 'sync_blitz' ||
+      mode === 'open_duel' ||
+      mode === 'survival_knockout'
+    ) {
       const q = room.questions[room.currentRound];
       if (q) syncQuestion = sanitizeQuestionForClient(q);
+    } else if (mode === 'true_false_blitz') {
+      const tf = room.trueFalseItems[room.currentRound];
+      if (tf) {
+        trueFalseStatement = {
+          id: tf.id,
+          statement: tf.statement,
+          topicLabel: tf.topicLabel,
+        };
+      }
     }
   }
 
@@ -253,9 +289,14 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
   let drawSecretWord: string | null = null;
   let drawCategoryLabel: string | null = null;
   let drawHintText: string | null = null;
+  let drawChoices: DrawPromptItem[] | null = null;
 
-  if (mode === 'draw_guess' && room.status !== 'lobby') {
-    const prompt = room.drawPrompts[room.currentRound];
+  if ((mode === 'draw_guess' || mode === 'draw_custom') && room.status !== 'lobby') {
+    if (room.status === 'draw_choosing' && mode === 'draw_guess' && viewerId === room.drawerId) {
+      drawChoices = room.drawChoiceOptions;
+    }
+
+    const prompt = room.activeDrawPrompt;
     if (prompt) {
       drawCategoryLabel = prompt.categoryLabel;
       const upper = prompt.word.toUpperCase();
@@ -272,6 +313,8 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
       if (viewerId === room.drawerId) {
         drawHintText = prompt.hint;
       }
+    } else {
+      drawCategoryLabel = mode === 'draw_custom' ? 'Своё слово' : 'Выбор слова';
     }
   }
 
@@ -310,11 +353,13 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
     pauseRemainingMs: room.pauseRemainingMs,
     syncQuestion,
     speedQuestions,
+    trueFalseStatement,
     drawerId: room.drawerId,
     drawCategoryLabel,
     drawMaskedWord,
     drawSecretWord,
     drawHintText,
+    drawChoices,
     strokes: room.strokes,
     guessedPlayerIds: Array.from(room.guessedPlayerIds),
     wordItem: wordItemPublic,
@@ -335,8 +380,14 @@ function broadcastRoomState(room: InternalRoom) {
   }
 }
 
-function broadcastEvent(room: InternalRoom, event: string, data: unknown) {
+function broadcastEventExcept(
+  room: InternalRoom,
+  excludePlayerId: string | null,
+  event: string,
+  data: unknown
+) {
   for (const player of room.players.values()) {
+    if (excludePlayerId && player.id === excludePlayerId) continue;
     sendToPlayer(player, event, data);
   }
 }
@@ -357,6 +408,61 @@ function addSystemMessage(room: InternalRoom, text: string) {
   }
 }
 
+function activateDrawRound(room: InternalRoom, prompt: DrawPromptItem) {
+  clearRoomTimers(room);
+  room.activeDrawPrompt = prompt;
+  room.drawChoiceOptions = [];
+  room.status = 'playing';
+  room.roundStartedAt = Date.now();
+  const durationMs = room.settings.timePerRoundSec * 1000;
+  room.roundEndsAt = room.roundStartedAt + durationMs;
+
+  const isCustom = room.settings.mode === 'draw_custom';
+  const drawer = room.drawerId ? room.players.get(room.drawerId) : undefined;
+  addSystemMessage(
+    room,
+    isCustom
+      ? `🎨 ${drawer?.name ?? 'Художник'} загадал своё слово! Буквы будут открываться по мере истечения времени.`
+      : `🎨 ${drawer?.name ?? 'Художник'} выбрал тему и начал рисовать!`
+  );
+
+  // Letter reveal timer (enabled for draw_custom always, and for draw_guess if drawAutoHints)
+  if (isCustom || room.settings.drawAutoHints) {
+    const letterIndices = prompt.word
+      .split('')
+      .map((ch, idx) => (ch !== ' ' && ch !== '-' ? idx : -1))
+      .filter((idx) => idx >= 0);
+
+    if (letterIndices.length > 1) {
+      const maxToReveal = isCustom
+        ? Math.max(1, Math.floor(letterIndices.length * 0.72))
+        : Math.max(1, Math.floor(letterIndices.length * 0.5));
+      // Spread reveals evenly from ~18% to ~85% of round time
+      const hintIntervalMs = Math.max(
+        3500,
+        Math.floor((durationMs * 0.68) / Math.max(1, maxToReveal))
+      );
+      room.hintTimer = setInterval(() => {
+        if (room.status !== 'playing') return;
+        const elapsed = Date.now() - room.roundStartedAt;
+        if (elapsed < durationMs * 0.15) return;
+        const remaining = letterIndices.filter((idx) => !room.drawRevealedIndices.has(idx));
+        if (remaining.length > 1 && room.drawRevealedIndices.size < maxToReveal) {
+          const pick = remaining[crypto.randomInt(0, remaining.length)];
+          room.drawRevealedIndices.add(pick);
+          broadcastRoomState(room);
+        }
+      }, hintIntervalMs);
+    }
+  }
+
+  room.roundTimer = setTimeout(() => {
+    endRoundWithReveal(room);
+  }, durationMs);
+
+  broadcastRoomState(room);
+}
+
 function startMatch(room: InternalRoom) {
   clearRoomTimers(room);
 
@@ -374,6 +480,8 @@ function startMatch(room: InternalRoom) {
     p.answeredCurrentRound = false;
     p.lastAnswerCorrect = null;
     p.cooldownUntil = 0;
+    p.lives = room.settings.survivalLives;
+    p.eliminated = false;
     p.syncChoice = null;
     p.wordRevealedSet = new Set();
     p.wordMistakes = 0;
@@ -383,26 +491,52 @@ function startMatch(room: InternalRoom) {
   room.messages = [];
   room.currentRound = 0;
   room.reveal = null;
+  room.activeDrawPrompt = null;
+  room.drawChoiceOptions = [];
 
   const mode = room.settings.mode;
-  if (mode === 'speed_quiz' || mode === 'sync_blitz' || mode === 'open_duel') {
+  if (
+    mode === 'speed_quiz' ||
+    mode === 'sync_blitz' ||
+    mode === 'open_duel' ||
+    mode === 'survival_knockout'
+  ) {
     room.questions = selectEgeQuestions(
       room.settings.topic,
       room.settings.roundsCount,
-      room.settings.shuffleOptions
+      room.settings.shuffleOptions,
+      room.settings.includeTheory,
+      room.usedQuestionIds
     );
+    for (const q of room.questions) {
+      const baseId = q.id.split('#')[0];
+      room.usedQuestionIds.add(baseId);
+    }
+    if (room.usedQuestionIds.size > 150) {
+      room.usedQuestionIds.clear();
+    }
     room.totalRounds = room.questions.length;
+  } else if (mode === 'true_false_blitz') {
+    const items: TrueFalseItem[] = [];
+    while (items.length < room.settings.roundsCount) {
+      items.push(...shuffleArray(TRUE_FALSE_ITEMS));
+    }
+    room.trueFalseItems = items.slice(0, room.settings.roundsCount);
+    room.totalRounds = room.trueFalseItems.length;
   } else if (mode === 'draw_guess') {
     let pool = DRAW_PROMPTS.filter(
       (d) => room.settings.drawCategory === 'all' || d.category === room.settings.drawCategory
     );
     if (pool.length === 0) pool = [...DRAW_PROMPTS];
     const items: DrawPromptItem[] = [];
-    while (items.length < room.settings.roundsCount) {
+    while (items.length < room.settings.roundsCount * 3) {
       items.push(...shuffleArray(pool));
     }
-    room.drawPrompts = items.slice(0, room.settings.roundsCount);
-    room.totalRounds = room.drawPrompts.length;
+    room.drawPrompts = items;
+    room.totalRounds = room.settings.roundsCount;
+  } else if (mode === 'draw_custom') {
+    room.drawPrompts = [];
+    room.totalRounds = room.settings.roundsCount;
   } else if (mode === 'word_guess') {
     let pool = WORD_GUESS_ITEMS.filter(
       (w) => room.settings.wordCategory === 'all' || w.category === room.settings.wordCategory
@@ -486,11 +620,9 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   }
 
   room.currentRound = roundIndex;
-  room.status = 'playing';
   room.reveal = null;
   room.roundStartedAt = Date.now();
   const durationMs = room.settings.timePerRoundSec * 1000;
-  room.roundEndsAt = room.roundStartedAt + durationMs;
 
   for (const p of room.players.values()) {
     p.answeredCurrentRound = false;
@@ -513,33 +645,73 @@ function beginRound(room: InternalRoom, roundIndex: number) {
     room.strokes = [];
     room.guessedPlayerIds = new Set();
     room.drawRevealedIndices = new Set();
-    const drawer = room.players.get(room.drawerId);
-    addSystemMessage(room, `Раунд ${roundIndex + 1}: рисует ${drawer?.name ?? 'участник'}.`);
+    room.activeDrawPrompt = null;
 
-    if (room.settings.drawAutoHints) {
-      const prompt = room.drawPrompts[roundIndex];
-      if (prompt) {
-        const letterIndices = prompt.word
-          .split('')
-          .map((ch, idx) => (ch !== ' ' && ch !== '-' ? idx : -1))
-          .filter((idx) => idx >= 0);
-        const hintStepMs = Math.max(8000, Math.floor(durationMs / 4));
-        room.hintTimer = setInterval(() => {
-          if (room.status !== 'playing') return;
-          const remaining = letterIndices.filter((idx) => !room.drawRevealedIndices.has(idx));
-          if (remaining.length > 1) {
-            const pick = remaining[crypto.randomInt(0, remaining.length)];
-            room.drawRevealedIndices.add(pick);
-            broadcastRoomState(room);
-          }
-        }, hintStepMs);
+    // Give the drawer 3 unique prompt options to pick from
+    const offset = roundIndex * 3;
+    const pool = DRAW_PROMPTS.filter(
+      (d) => room.settings.drawCategory === 'all' || d.category === room.settings.drawCategory
+    );
+    const basePool = pool.length >= 3 ? pool : DRAW_PROMPTS;
+    const choices = shuffleArray(basePool).slice(0, 3);
+    room.drawChoiceOptions = choices.length >= 3 ? choices : room.drawPrompts.slice(offset, offset + 3);
+    room.status = 'draw_choosing';
+    const chooseMs = 15000;
+    room.roundEndsAt = room.roundStartedAt + chooseMs;
+
+    const drawer = room.players.get(room.drawerId);
+    addSystemMessage(room, `Раунд ${roundIndex + 1}: ${drawer?.name ?? 'участник'} выбирает слово из 3 вариантов…`);
+
+    room.roundTimer = setTimeout(() => {
+      if (room.status === 'draw_choosing' && room.drawChoiceOptions.length > 0) {
+        activateDrawRound(room, room.drawChoiceOptions[0]);
       }
-    }
-  } else if (mode === 'word_guess') {
+    }, chooseMs);
+
+    broadcastRoomState(room);
+    return;
+  }
+
+  if (mode === 'draw_custom') {
+    const playerIds = Array.from(room.players.values())
+      .filter((p) => p.connected)
+      .map((p) => p.id);
+    const allIds = playerIds.length > 0 ? playerIds : Array.from(room.players.keys());
+    room.drawerId = allIds[roundIndex % allIds.length] || room.hostId;
+    room.strokes = [];
+    room.guessedPlayerIds = new Set();
+    room.drawRevealedIndices = new Set();
+    room.activeDrawPrompt = null;
+    room.drawChoiceOptions = [];
+    room.status = 'draw_choosing';
+    const chooseMs = 25000;
+    room.roundEndsAt = room.roundStartedAt + chooseMs;
+
+    const drawer = room.players.get(room.drawerId);
+    addSystemMessage(room, `Раунд ${roundIndex + 1}: ${drawer?.name ?? 'участник'} придумывает своё слово…`);
+
+    room.roundTimer = setTimeout(() => {
+      if (room.status === 'draw_choosing') {
+        const fallback = shuffleArray(DRAW_PROMPTS)[0];
+        activateDrawRound(room, {
+          ...fallback,
+          categoryLabel: 'Своё слово (автовыбор)',
+          hint: '',
+        });
+      }
+    }, chooseMs);
+
+    broadcastRoomState(room);
+    return;
+  }
+
+  room.status = 'playing';
+  room.roundEndsAt = room.roundStartedAt + durationMs;
+
+  if (mode === 'word_guess') {
     room.wordSharedRevealed = new Set();
     room.wordSolvedByIds = new Set();
     addSystemMessage(room, `Раунд ${roundIndex + 1}: новое математическое понятие!`);
-    // Periodically broadcast so progressive clues (clue2 at 30%, clue3 at 60%) unlock cleanly
     room.hintTimer = setInterval(() => {
       if (room.status === 'playing') {
         broadcastRoomState(room);
@@ -560,6 +732,7 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
 
   room.status = 'round_reveal';
   const mode = room.settings.mode;
+  let survivalGameOver = false;
 
   if (mode === 'sync_blitz') {
     const q = room.questions[room.currentRound];
@@ -592,6 +765,88 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
       explanation: q?.explanation,
       playerResults,
     };
+  } else if (mode === 'survival_knockout') {
+    const q = room.questions[room.currentRound];
+    const playerResults: Record<string, { answered: boolean; correct: boolean; choice?: string }> = {};
+    const totalPlayersAtTable = Array.from(room.players.values()).filter((p) => p.connected).length;
+
+    for (const p of room.players.values()) {
+      if (p.eliminated) continue;
+      const answered = p.answeredCurrentRound && p.syncChoice != null;
+      const correct = answered && q ? p.syncChoice === q.correctAnswer : false;
+      if (answered && correct) {
+        p.streak += 1;
+        const bonus = room.settings.streakBonus && p.streak >= 2 ? 2 : 0;
+        p.score += room.settings.correctPoints + bonus;
+        p.correctCount += 1;
+        p.lastAnswerCorrect = true;
+      } else {
+        p.streak = 0;
+        p.wrongCount += 1;
+        p.score += answered ? room.settings.wrongPenalty : room.settings.timeoutPenalty;
+        p.lives = Math.max(0, p.lives - 1);
+        p.lastAnswerCorrect = false;
+        if (p.lives <= 0) {
+          p.eliminated = true;
+          addSystemMessage(room, `💥 ${p.name} потерял все жизни и выбыл из игры!`);
+        }
+      }
+      playerResults[p.id] = { answered, correct, choice: p.syncChoice ?? undefined };
+    }
+
+    const aliveConnected = Array.from(room.players.values()).filter(
+      (p) => p.connected && !p.eliminated
+    );
+    if (
+      (totalPlayersAtTable >= 2 && aliveConnected.length <= 1) ||
+      aliveConnected.length === 0
+    ) {
+      survivalGameOver = true;
+      if (aliveConnected.length === 1) {
+        aliveConnected[0].score += 10;
+        addSystemMessage(room, `🏆 ${aliveConnected[0].name} стал последним выжившим (+10 б.)!`);
+      }
+    }
+
+    room.reveal = {
+      correctAnswer: q?.correctAnswer ?? '',
+      explanation: q?.explanation,
+      playerResults,
+    };
+  } else if (mode === 'true_false_blitz') {
+    const tf = room.trueFalseItems[room.currentRound];
+    const expectedChoice = tf?.isTrue ? 'true' : 'false';
+    const playerResults: Record<string, { answered: boolean; correct: boolean; choice?: string }> = {};
+
+    for (const p of room.players.values()) {
+      const answered = p.answeredCurrentRound && p.syncChoice != null;
+      const correct = answered && tf ? p.syncChoice === expectedChoice : false;
+      if (answered) {
+        if (correct) {
+          p.streak += 1;
+          const bonus = room.settings.streakBonus && p.streak >= 2 ? 2 : 0;
+          p.score += room.settings.correctPoints + bonus;
+          p.correctCount += 1;
+        } else {
+          p.streak = 0;
+          p.wrongCount += 1;
+          p.score += room.settings.wrongPenalty;
+        }
+        p.lastAnswerCorrect = correct;
+      } else {
+        p.streak = 0;
+        p.wrongCount += 1;
+        p.score += room.settings.timeoutPenalty;
+        p.lastAnswerCorrect = false;
+      }
+      playerResults[p.id] = { answered, correct, choice: p.syncChoice ?? undefined };
+    }
+
+    room.reveal = {
+      correctAnswer: tf?.isTrue ? 'Правда' : 'Миф',
+      explanation: tf?.explanation,
+      playerResults,
+    };
   } else if (mode === 'open_duel') {
     const q = room.questions[room.currentRound];
     const winner = winnerId ? room.players.get(winnerId) : undefined;
@@ -608,13 +863,18 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
       winnerId: winner?.id,
       winnerName: winner?.name,
     };
-  } else if (mode === 'draw_guess') {
-    const prompt = room.drawPrompts[room.currentRound];
+  } else if (mode === 'draw_guess' || mode === 'draw_custom') {
+    const prompt = room.activeDrawPrompt;
     if (room.settings.timeoutPenalty < 0) {
       for (const p of room.players.values()) {
         if (p.connected && p.id !== room.drawerId && !room.guessedPlayerIds.has(p.id)) {
           p.score += room.settings.timeoutPenalty;
         }
+      }
+    }
+    if (prompt) {
+      for (let i = 0; i < prompt.word.length; i++) {
+        room.drawRevealedIndices.add(i);
       }
     }
     room.reveal = {
@@ -651,10 +911,17 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
 
   broadcastRoomState(room);
 
-  const revealDuration = mode === 'sync_blitz' ? 4500 : 3200;
+  const revealDuration =
+    mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz'
+      ? 4200
+      : 3200;
   room.revealTimer = setTimeout(() => {
     if (room.status === 'round_reveal') {
-      beginRound(room, room.currentRound + 1);
+      if (survivalGameOver) {
+        finishMatch(room);
+      } else {
+        beginRound(room, room.currentRound + 1);
+      }
     }
   }, revealDuration);
 }
@@ -763,6 +1030,8 @@ async function startServer() {
           answeredCurrentRound: false,
           lastAnswerCorrect: null,
           cooldownUntil: 0,
+          lives: settings.survivalLives,
+          eliminated: false,
           wordRevealedSet: new Set(),
           wordRevealedLetters: [],
           wordMistakes: 0,
@@ -781,9 +1050,13 @@ async function startServer() {
           roundEndsAt: 0,
           pauseRemainingMs: 0,
           questions: [],
+          usedQuestionIds: new Set(),
+          trueFalseItems: [],
           drawPrompts: [],
           wordItems: [],
           drawerId: null,
+          drawChoiceOptions: [],
+          activeDrawPrompt: null,
           strokes: [],
           guessedPlayerIds: new Set(),
           drawRevealedIndices: new Set(),
@@ -870,6 +1143,8 @@ async function startServer() {
             answeredCurrentRound: false,
             lastAnswerCorrect: null,
             cooldownUntil: 0,
+            lives: room.settings.survivalLives,
+            eliminated: false,
             wordRevealedSet: new Set(),
             wordRevealedLetters: [],
             wordMistakes: 0,
@@ -931,6 +1206,13 @@ async function startServer() {
       if (event === 'game:next' && isHost) {
         if (room.settings.mode === 'speed_quiz') {
           finishMatch(room);
+        } else if (room.status === 'draw_choosing') {
+          if (room.settings.mode === 'draw_guess' && room.drawChoiceOptions.length > 0) {
+            activateDrawRound(room, room.drawChoiceOptions[0]);
+          } else {
+            const fallback = shuffleArray(DRAW_PROMPTS)[0];
+            activateDrawRound(room, { ...fallback, categoryLabel: 'Своё слово', hint: '' });
+          }
         } else if (room.status === 'playing') {
           endRoundWithReveal(room);
         } else if (room.status === 'round_reveal') {
@@ -950,6 +1232,8 @@ async function startServer() {
         room.currentRound = 0;
         room.reveal = null;
         room.strokes = [];
+        room.activeDrawPrompt = null;
+        room.drawChoiceOptions = [];
         for (const p of room.players.values()) {
           p.score = 0;
           p.correctCount = 0;
@@ -960,6 +1244,8 @@ async function startServer() {
           p.speedFinished = false;
           p.answeredCurrentRound = false;
           p.lastAnswerCorrect = null;
+          p.lives = room.settings.survivalLives;
+          p.eliminated = false;
           p.wordMistakes = 0;
           p.wordSolved = false;
           p.wordRevealedSet = new Set();
@@ -997,6 +1283,39 @@ async function startServer() {
         if (room.messages.length > 60) room.messages = room.messages.slice(-60);
         broadcastRoomState(room);
         return;
+      }
+
+      // PRE-ROUND DRAW CHOOSING ACTIONS
+      if (room.status === 'draw_choosing' && player.id === room.drawerId) {
+        if (event === 'draw:choose_word' && room.settings.mode === 'draw_guess') {
+          const promptId = String(data.promptId || '');
+          const chosen = room.drawChoiceOptions.find((c) => c.id === promptId);
+          if (chosen) {
+            activateDrawRound(room, chosen);
+          }
+          return;
+        }
+        if (event === 'draw:set_custom_word' && room.settings.mode === 'draw_custom') {
+          const rawWord = String(data.word || '')
+            .trim()
+            .replace(/\s+/g, ' ')
+            .slice(0, 32);
+          if (rawWord.length < 2) {
+            sendToPlayer(player, 'word:feedback', {
+              correct: false,
+              message: 'Слово должно содержать хотя бы 2 символа.',
+            });
+            return;
+          }
+          activateDrawRound(room, {
+            id: `custom_${Date.now()}`,
+            word: rawWord,
+            category: 'algebra',
+            categoryLabel: 'Своё слово',
+            hint: 'Рисуйте без букв и цифр — буквы открываются автоматически по таймеру',
+          });
+          return;
+        }
       }
 
       // Active gameplay actions require playing status
@@ -1051,10 +1370,35 @@ async function startServer() {
         return;
       }
 
-      // MODE 2: SYNC BLITZ
-      if (event === 'quiz:sync_answer' && room.settings.mode === 'sync_blitz') {
-        if (player.answeredCurrentRound) return;
+      // MODE 2 & SURVIVAL & TRUE/FALSE BLITZ
+      if (
+        event === 'quiz:sync_answer' &&
+        (room.settings.mode === 'sync_blitz' || room.settings.mode === 'survival_knockout')
+      ) {
+        if (player.eliminated || player.answeredCurrentRound) return;
         const choice = String(data.choice ?? '');
+        player.syncChoice = choice;
+        player.answeredCurrentRound = true;
+        player.totalTimeMs += Date.now() - room.roundStartedAt;
+
+        const connected = Array.from(room.players.values()).filter(
+          (p) => p.connected && !p.eliminated
+        );
+        if (
+          room.settings.earlyRevealOnAllAnswered &&
+          connected.length > 0 &&
+          connected.every((p) => p.answeredCurrentRound)
+        ) {
+          endRoundWithReveal(room);
+        } else {
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      if (event === 'quiz:true_false_answer' && room.settings.mode === 'true_false_blitz') {
+        if (player.answeredCurrentRound) return;
+        const choice = data.choice === 'true' ? 'true' : 'false';
         player.syncChoice = choice;
         player.answeredCurrentRound = true;
         player.totalTimeMs += Date.now() - room.roundStartedAt;
@@ -1115,8 +1459,8 @@ async function startServer() {
         return;
       }
 
-      // MODE 4: DRAW & GUESS
-      if (room.settings.mode === 'draw_guess') {
+      // MODE 4 & DRAW CUSTOM: DRAW & GUESS
+      if (room.settings.mode === 'draw_guess' || room.settings.mode === 'draw_custom') {
         if (event === 'draw:stroke_start' && player.id === room.drawerId) {
           const stroke: DrawStroke = {
             id: String(data.id || generateId('s')),
@@ -1126,8 +1470,11 @@ async function startServer() {
             points: Array.isArray(data.points) ? (data.points as { x: number; y: number }[]) : [],
             isEraser: Boolean(data.isEraser),
           };
-          room.strokes.push(stroke);
-          broadcastEvent(room, 'draw:stroke_start', stroke);
+          if (!room.strokes.some((s) => s.id === stroke.id)) {
+            room.strokes.push(stroke);
+            // Do NOT echo stroke back to drawer — drawer renders locally!
+            broadcastEventExcept(room, player.id, 'draw:stroke_start', stroke);
+          }
           return;
         }
 
@@ -1138,7 +1485,7 @@ async function startServer() {
           const target = room.strokes.find((s) => s.id === strokeId);
           if (target) {
             target.points.push(point);
-            broadcastEvent(room, 'draw:stroke_append', { id: strokeId, point });
+            broadcastEventExcept(room, player.id, 'draw:stroke_append', { id: strokeId, point });
           }
           return;
         }
@@ -1160,13 +1507,10 @@ async function startServer() {
           const text = String(data.text || '').trim().slice(0, 80);
           if (!text) return;
 
-          const prompt = room.drawPrompts[room.currentRound];
+          const prompt = room.activeDrawPrompt;
           if (!prompt) return;
 
-          const normGuess = normalizeRussianWord(text);
-          const normSecret = normalizeRussianWord(prompt.word);
-
-          if (normGuess === normSecret) {
+          if (isDrawAnswerCorrect(prompt, text)) {
             room.guessedPlayerIds.add(player.id);
             const speedRatio = Math.max(
               0.2,
@@ -1184,7 +1528,7 @@ async function startServer() {
               playerId: player.id,
               playerName: player.name,
               playerColor: player.color,
-              text: `Угадал слово! (+${guesserPts} б.)`,
+              text: `Угадал! (+${guesserPts} б.)`,
               isCorrect: true,
               timestamp: Date.now(),
             });

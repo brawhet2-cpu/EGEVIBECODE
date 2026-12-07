@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crown, Flame, CheckCircle2, Trophy, UserCheck, Pencil } from 'lucide-react';
+import { Crown, Flame, CheckCircle2, Trophy, UserCheck, Pencil, Heart, Skull } from 'lucide-react';
 import { GameMode, PlayerPublicState } from '../shared/types';
 import { AnimalAvatar } from './AnimalAvatar';
 
@@ -39,14 +39,14 @@ export const LeaderboardPanel: React.FC<Props> = ({
       <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
         {sorted.map((p, index) => {
           const isMe = p.id === currentPlayerId;
-          const isDrawer = mode === 'draw_guess' && p.id === drawerId;
+          const isDrawer = (mode === 'draw_guess' || mode === 'draw_custom') && p.id === drawerId;
 
           return (
             <div
               key={p.id}
               className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
                 isMe ? 'bg-blue-50/50' : 'bg-white'
-              } ${!p.connected ? 'opacity-50' : ''}`}
+              } ${!p.connected || p.eliminated ? 'opacity-55' : ''}`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
@@ -98,13 +98,33 @@ export const LeaderboardPanel: React.FC<Props> = ({
                           </span>
                         </>
                       )}
-                      {mode === 'sync_blitz' && p.answeredCurrentRound && (
+                      {(mode === 'sync_blitz' ||
+                        mode === 'survival_knockout' ||
+                        mode === 'true_false_blitz') &&
+                        p.answeredCurrentRound &&
+                        !p.eliminated && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
+                              <UserCheck className="w-3 h-3" />
+                              Выбрал
+                            </span>
+                          </>
+                        )}
+                      {mode === 'survival_knockout' && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
-                            <UserCheck className="w-3 h-3" />
-                            Выбрал
-                          </span>
+                          {p.eliminated ? (
+                            <span className="inline-flex items-center gap-1 text-red-600 font-medium">
+                              <Skull className="w-3 h-3" />
+                              Выбыл
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-0.5 text-red-600 font-medium">
+                              <Heart className="w-3 h-3 fill-red-600" />
+                              {p.lives}
+                            </span>
+                          )}
                         </>
                       )}
                       {isDrawer && (

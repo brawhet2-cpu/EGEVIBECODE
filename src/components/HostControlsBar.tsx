@@ -138,7 +138,10 @@ export const HostControlsBar: React.FC<Props> = ({
               </button>
             )}
 
-          {(room.status === 'playing' || room.status === 'paused' || room.status === 'round_reveal') && (
+          {(room.status === 'playing' ||
+            room.status === 'paused' ||
+            room.status === 'round_reveal' ||
+            room.status === 'draw_choosing') && (
             <button
               type="button"
               onClick={onEnd}

@@ -16,6 +16,8 @@ import { SyncBlitzView } from './components/modes/SyncBlitzView';
 import { OpenDuelView } from './components/modes/OpenDuelView';
 import { DrawGuessView } from './components/modes/DrawGuessView';
 import { WordGuessView } from './components/modes/WordGuessView';
+import { SurvivalView } from './components/modes/SurvivalView';
+import { TrueFalseView } from './components/modes/TrueFalseView';
 import { soundEngine } from './utils/sound';
 import { GAME_MODES_META } from './utils/theme';
 
@@ -195,7 +197,8 @@ export default function App() {
 
         {(room.status === 'playing' ||
           room.status === 'paused' ||
-          room.status === 'round_reveal') && (
+          room.status === 'round_reveal' ||
+          room.status === 'draw_choosing') && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-8">
               {room.settings.mode === 'speed_quiz' && (
@@ -225,10 +228,30 @@ export default function App() {
                 />
               )}
 
-              {room.settings.mode === 'draw_guess' && (
+              {room.settings.mode === 'survival_knockout' && (
+                <SurvivalView
+                  room={room}
+                  me={me}
+                  onSelectChoice={(choice) => send('quiz:sync_answer', { choice })}
+                />
+              )}
+
+              {room.settings.mode === 'true_false_blitz' && (
+                <TrueFalseView
+                  room={room}
+                  me={me}
+                  onSelect={(choice) => send('quiz:true_false_answer', { choice })}
+                />
+              )}
+
+              {(room.settings.mode === 'draw_guess' ||
+                room.settings.mode === 'draw_custom') && (
                 <DrawGuessView
                   room={room}
                   me={me}
+                  wordAlert={wordAlert}
+                  onChooseWord={(promptId) => send('draw:choose_word', { promptId })}
+                  onSetCustomWord={(word) => send('draw:set_custom_word', { word })}
                   onStartStroke={(stroke) => send('draw:stroke_start', { ...stroke })}
                   onAppendStroke={(id, point) => send('draw:stroke_append', { id, point })}
                   onUndo={() => send('draw:undo')}

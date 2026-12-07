@@ -90,7 +90,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
             </h1>
 
             <p className="mt-4 text-sm sm:text-base text-slate-600 max-w-xl mx-auto">
-              Выбирайте любые темы экзамена, запускайте комнаты по коду доступа и соревнуйтесь в 5 режимах.
+              Выбирайте любые темы экзамена и теорию, запускайте комнаты по коду доступа и соревнуйтесь в 8 режимах.
             </p>
 
             {/* Two Prominent Primary Buttons with Bubble Burst + Morph */}
@@ -147,7 +147,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
           </motion.div>
         </section>
 
-        {/* 5 Visual Mode Cards */}
+        {/* 8 Visual Mode Cards */}
         <section id="modes" className="max-w-6xl mx-auto px-4 sm:px-6 pb-12">
           <div className="flex items-center justify-between mb-5">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
@@ -156,7 +156,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
             <span className="text-xs text-slate-500">Нажмите для быстрого старта</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {(Object.keys(GAME_MODES_META) as GameMode[]).map((modeKey) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];
@@ -192,7 +192,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
           <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-200">
               <h2 className="font-display text-xl font-bold text-slate-900">
-                Темы заданий ЕГЭ (№1–№12)
+                Теория и задания ЕГЭ (№1–№12)
               </h2>
               <BubbleButton
                 type="button"
@@ -241,7 +241,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                             active ? 'text-blue-300' : 'text-slate-500'
                           }`}
                         >
-                          №{cat.taskNumber}
+                          {cat.taskNumber === 0 ? 'Теория' : `№${cat.taskNumber}`}
                         </div>
                         <div className="text-xs font-semibold truncate">{cat.title}</div>
                       </div>
@@ -261,7 +261,9 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                     </div>
                     <div>
                       <div className="text-[11px] font-mono font-bold text-slate-500">
-                        Задание №{activeTask.taskNumber}
+                        {activeTask.taskNumber === 0
+                          ? 'Теория и формулы'
+                          : `Задание №${activeTask.taskNumber}`}
                       </div>
                       <h3 className="text-base font-bold text-slate-900">{activeTask.title}</h3>
                     </div>

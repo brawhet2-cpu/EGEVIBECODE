@@ -49,14 +49,15 @@ export const LobbyView: React.FC<Props> = ({
 
   const topicLabel =
     room.settings.topic.taskNumber === 'all'
-      ? 'Весь профиль ЕГЭ (№1–№12)'
+      ? `Весь профиль ЕГЭ (№1–№12)${room.settings.includeTheory ? ' + теория' : ''}`
       : (() => {
           const cat = EGE_TASK_CATEGORIES.find(
             (c) => c.taskNumber === room.settings.topic.taskNumber
           );
           if (!cat) return `Задание №${room.settings.topic.taskNumber}`;
           const sub = cat.subtopics.find((s) => s.id === room.settings.topic.subtopicId);
-          return `№${cat.taskNumber} ${cat.title} · ${sub?.title ?? 'Общий'}`;
+          const prefix = cat.taskNumber === 0 ? 'Теория' : `№${cat.taskNumber}`;
+          return `${prefix} ${cat.title} · ${sub?.title ?? 'Общий'}`;
         })();
 
   const copyCode = async () => {
@@ -137,7 +138,8 @@ export const LobbyView: React.FC<Props> = ({
               </div>
               {(room.settings.mode === 'speed_quiz' ||
                 room.settings.mode === 'sync_blitz' ||
-                room.settings.mode === 'open_duel') && (
+                room.settings.mode === 'open_duel' ||
+                room.settings.mode === 'survival_knockout') && (
                 <div className="sm:col-span-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                   <div className="text-xs text-slate-500 mb-1">Тема ЕГЭ</div>
                   <div className="font-semibold text-slate-900">{topicLabel}</div>
@@ -149,6 +151,14 @@ export const LobbyView: React.FC<Props> = ({
                   {room.settings.timePerRoundSec} сек
                 </div>
               </div>
+              {room.settings.mode === 'survival_knockout' && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs text-slate-500 mb-1">Жизни игроков</div>
+                  <div className="font-semibold text-red-600 tabular-nums">
+                    {room.settings.survivalLives} ❤️
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
