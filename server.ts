@@ -1,0 +1,1374 @@
+import crypto from 'crypto';
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import {
+  DRAW_PROMPTS,
+  WORD_GUESS_ITEMS,
+  formatMaskFromWord,
+  isCorrectAnswer,
+  normalizeRussianWord,
+  selectEgeQuestions,
+  shuffleArray,
+} from './src/shared/egeData';
+import { ANIMAL_CHARACTERS, AnimalId } from './src/shared/animals';
+import {
+  AccentColor,
+  ChatGuessMessage,
+  DrawPromptItem,
+  DrawStroke,
+  EgeQuestion,
+  GameMode,
+  PlayerPublicState,
+  RoomPublicState,
+  RoomSettings,
+  RoomStatus,
+  RoundRevealInfo,
+  WordGuessItem,
+} from './src/shared/types';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const ALLOWED_COLORS: AccentColor[] = ['blue', 'purple', 'orange', 'emerald', 'red', 'slate'];
+const ALLOWED_MODES: GameMode[] = [
+  'speed_quiz',
+  'sync_blitz',
+  'open_duel',
+  'draw_guess',
+  'word_guess',
+];
+
+interface InternalPlayer extends PlayerPublicState {
+  token: string;
+  ws: WebSocket | null;
+  syncChoice?: string | null;
+  wordRevealedSet: Set<string>;
+}
+
+interface InternalRoom {
+  code: string;
+  status: RoomStatus;
+  settings: RoomSettings;
+  hostId: string;
+  players: Map<string, InternalPlayer>;
+  currentRound: number;
+  totalRounds: number;
+  roundStartedAt: number;
+  roundEndsAt: number;
+  pauseRemainingMs: number;
+  // Content pools
+  questions: EgeQuestion[];
+  drawPrompts: DrawPromptItem[];
+  wordItems: WordGuessItem[];
+  // Draw state
+  drawerId: string | null;
+  strokes: DrawStroke[];
+  guessedPlayerIds: Set<string>;
+  drawRevealedIndices: Set<number>;
+  // Word state
+  wordSharedRevealed: Set<string>;
+  wordSolvedByIds: Set<string>;
+  // Reveal & messages
+  reveal: RoundRevealInfo | null;
+  messages: ChatGuessMessage[];
+  // Timers
+  roundTimer: NodeJS.Timeout | null;
+  hintTimer: NodeJS.Timeout | null;
+  revealTimer: NodeJS.Timeout | null;
+  createdAt: number;
+}
+
+const rooms = new Map<string, InternalRoom>();
+
+function generateRoomCode(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    const idx = crypto.randomInt(0, alphabet.length);
+    code += alphabet[idx];
+  }
+  return rooms.has(code) ? generateRoomCode() : code;
+}
+
+function generateId(prefix = 'id'): string {
+  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function sanitizeName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Участник';
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  return cleaned.length > 0 ? cleaned : 'Участник';
+}
+
+function sanitizeColor(raw: unknown): AccentColor {
+  if (typeof raw === 'string' && ALLOWED_COLORS.includes(raw as AccentColor)) {
+    return raw as AccentColor;
+  }
+  return 'blue';
+}
+
+function sanitizeAnimal(raw: unknown): AnimalId {
+  if (typeof raw === 'string' && ANIMAL_CHARACTERS.some((a) => a.id === raw)) {
+    return raw as AnimalId;
+  }
+  return ANIMAL_CHARACTERS[crypto.randomInt(0, ANIMAL_CHARACTERS.length)].id;
+}
+
+function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings {
+  const mode: GameMode =
+    raw?.mode && ALLOWED_MODES.includes(raw.mode) ? raw.mode : 'sync_blitz';
+
+  const taskNumber =
+    raw?.topic?.taskNumber === 'all'
+      ? 'all'
+      : typeof raw?.topic?.taskNumber === 'number' &&
+          raw.topic.taskNumber >= 1 &&
+          raw.topic.taskNumber <= 12
+        ? Math.floor(raw.topic.taskNumber)
+        : 'all';
+
+  const subtopicId =
+    typeof raw?.topic?.subtopicId === 'string' && raw.topic.subtopicId.length <= 32
+      ? raw.topic.subtopicId
+      : 'all';
+
+  const clamp = (val: unknown, min: number, max: number, def: number) => {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return def;
+    return Math.min(max, Math.max(min, val));
+  };
+
+  const defaultCorrect = mode === 'open_duel' ? 1 : 10;
+  const defaultWrong = mode === 'open_duel' ? -1 : 0;
+  const defaultHideBoard =
+    mode === 'sync_blitz' || mode === 'draw_guess' || mode === 'word_guess';
+
+  const rawWrong = clamp(raw?.wrongPenalty, -50, 0, defaultWrong);
+  const rawTimeout = clamp(raw?.timeoutPenalty, -50, 0, 0);
+
+  return {
+    mode,
+    topic: { taskNumber, subtopicId },
+    roundsCount: clamp(raw?.roundsCount, 3, 25, 8),
+    timePerRoundSec: clamp(raw?.timePerRoundSec, 10, 300, 60),
+    totalTimeSec: clamp(raw?.totalTimeSec, 60, 1200, 180),
+    perQuestionTimerEnabled: Boolean(raw?.perQuestionTimerEnabled),
+    correctPoints: Math.round(clamp(raw?.correctPoints, 1, 100, defaultCorrect)),
+    wrongPenalty: Math.round(rawWrong * 2) / 2,
+    timeoutPenalty: Math.round(rawTimeout * 2) / 2,
+    hideLiveLeaderboard:
+      typeof raw?.hideLiveLeaderboard === 'boolean'
+        ? raw.hideLiveLeaderboard
+        : defaultHideBoard,
+    shuffleOptions: raw?.shuffleOptions !== false,
+    earlyRevealOnAllAnswered: raw?.earlyRevealOnAllAnswered !== false,
+    streakBonus: raw?.streakBonus !== false,
+    cooldownAfterWrongSec: clamp(raw?.cooldownAfterWrongSec, 0, 10, 3),
+    drawCategory:
+      raw?.drawCategory === 'geometry' || raw?.drawCategory === 'algebra'
+        ? raw.drawCategory
+        : 'all',
+    drawAutoHints: raw?.drawAutoHints !== false,
+    drawLimitedPalette: Boolean(raw?.drawLimitedPalette),
+    wordCategory:
+      raw?.wordCategory === 'planimetry' ||
+      raw?.wordCategory === 'stereometry' ||
+      raw?.wordCategory === 'algebra'
+        ? raw.wordCategory
+        : 'all',
+    wordMaxMistakes: clamp(raw?.wordMaxMistakes, 3, 12, 7),
+    wordCompetitiveFirst: raw?.wordCompetitiveFirst !== false,
+  };
+}
+
+function clearRoomTimers(room: InternalRoom) {
+  if (room.roundTimer) {
+    clearTimeout(room.roundTimer);
+    room.roundTimer = null;
+  }
+  if (room.hintTimer) {
+    clearInterval(room.hintTimer);
+    room.hintTimer = null;
+  }
+  if (room.revealTimer) {
+    clearTimeout(room.revealTimer);
+    room.revealTimer = null;
+  }
+}
+
+function sanitizeQuestionForClient(q: EgeQuestion) {
+  return {
+    id: q.id,
+    taskNumber: q.taskNumber,
+    taskTitle: q.taskTitle,
+    subtopicId: q.subtopicId,
+    subtopicTitle: q.subtopicTitle,
+    prompt: q.prompt,
+    options: q.options,
+    diagram: q.diagram,
+  };
+}
+
+function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPublicState {
+  const players: PlayerPublicState[] = Array.from(room.players.values()).map((p) => ({
+    id: p.id,
+    name: p.name,
+    color: p.color,
+    animal: p.animal,
+    isHost: p.id === room.hostId,
+    connected: p.connected,
+    score: p.score,
+    correctCount: p.correctCount,
+    wrongCount: p.wrongCount,
+    streak: p.streak,
+    totalTimeMs: p.totalTimeMs,
+    speedIndex: p.speedIndex,
+    speedFinished: p.speedFinished,
+    speedQuestionEndsAt: p.speedQuestionEndsAt,
+    answeredCurrentRound: p.answeredCurrentRound,
+    lastAnswerCorrect: p.lastAnswerCorrect,
+    cooldownUntil: p.cooldownUntil,
+    wordRevealedLetters: Array.from(p.wordRevealedSet),
+    wordMistakes: p.wordMistakes,
+    wordSolved: p.wordSolved,
+  }));
+
+  const mode = room.settings.mode;
+  let syncQuestion: RoomPublicState['syncQuestion'] = null;
+  let speedQuestions: RoomPublicState['speedQuestions'] = [];
+
+  if (room.status !== 'lobby') {
+    if (mode === 'speed_quiz') {
+      speedQuestions = room.questions.map(sanitizeQuestionForClient);
+    } else if (mode === 'sync_blitz' || mode === 'open_duel') {
+      const q = room.questions[room.currentRound];
+      if (q) syncQuestion = sanitizeQuestionForClient(q);
+    }
+  }
+
+  let drawMaskedWord: string | null = null;
+  let drawSecretWord: string | null = null;
+  let drawCategoryLabel: string | null = null;
+  let drawHintText: string | null = null;
+
+  if (mode === 'draw_guess' && room.status !== 'lobby') {
+    const prompt = room.drawPrompts[room.currentRound];
+    if (prompt) {
+      drawCategoryLabel = prompt.categoryLabel;
+      const upper = prompt.word.toUpperCase();
+      drawMaskedWord = upper
+        .split('')
+        .map((ch, idx) => {
+          if (ch === ' ' || ch === '-') return ch;
+          return room.drawRevealedIndices.has(idx) ? ch : '_';
+        })
+        .join(' ');
+      if (viewerId === room.drawerId || room.status === 'round_reveal' || room.status === 'finished') {
+        drawSecretWord = prompt.word;
+      }
+      if (viewerId === room.drawerId) {
+        drawHintText = prompt.hint;
+      }
+    }
+  }
+
+  let wordItemPublic: RoomPublicState['wordItem'] = null;
+  if (mode === 'word_guess' && room.status !== 'lobby') {
+    const w = room.wordItems[room.currentRound];
+    if (w) {
+      const viewer = room.players.get(viewerId);
+      const activeSet = room.settings.wordCompetitiveFirst
+        ? room.wordSharedRevealed
+        : viewer?.wordRevealedSet ?? new Set<string>();
+      const elapsed = room.status === 'playing' ? Date.now() - room.roundStartedAt : 999999;
+      const roundDuration = room.settings.timePerRoundSec * 1000;
+      wordItemPublic = {
+        categoryLabel: w.categoryLabel,
+        length: w.word.length,
+        clue1: w.clue1,
+        clue2: elapsed > roundDuration * 0.3 || room.status === 'round_reveal' ? w.clue2 : null,
+        clue3: elapsed > roundDuration * 0.6 || room.status === 'round_reveal' ? w.clue3 : null,
+        sharedMask: formatMaskFromWord(w.word, activeSet),
+        solvedByIds: Array.from(room.wordSolvedByIds),
+      };
+    }
+  }
+
+  return {
+    code: room.code,
+    status: room.status,
+    settings: room.settings,
+    hostId: room.hostId,
+    players,
+    currentRound: room.currentRound,
+    totalRounds: room.totalRounds,
+    roundStartedAt: room.roundStartedAt,
+    roundEndsAt: room.roundEndsAt,
+    pauseRemainingMs: room.pauseRemainingMs,
+    syncQuestion,
+    speedQuestions,
+    drawerId: room.drawerId,
+    drawCategoryLabel,
+    drawMaskedWord,
+    drawSecretWord,
+    drawHintText,
+    strokes: room.strokes,
+    guessedPlayerIds: Array.from(room.guessedPlayerIds),
+    wordItem: wordItemPublic,
+    reveal: room.reveal,
+    messages: room.messages.slice(-40),
+  };
+}
+
+function sendToPlayer(player: InternalPlayer, event: string, data: unknown) {
+  if (player.ws && player.ws.readyState === WebSocket.OPEN) {
+    player.ws.send(JSON.stringify({ event, data }));
+  }
+}
+
+function broadcastRoomState(room: InternalRoom) {
+  for (const player of room.players.values()) {
+    sendToPlayer(player, 'room:state', buildPublicStateForPlayer(room, player.id));
+  }
+}
+
+function broadcastEvent(room: InternalRoom, event: string, data: unknown) {
+  for (const player of room.players.values()) {
+    sendToPlayer(player, event, data);
+  }
+}
+
+function addSystemMessage(room: InternalRoom, text: string) {
+  room.messages.push({
+    id: generateId('msg'),
+    playerId: 'system',
+    playerName: 'Система',
+    playerColor: 'slate',
+    text,
+    isCorrect: false,
+    isSystem: true,
+    timestamp: Date.now(),
+  });
+  if (room.messages.length > 60) {
+    room.messages = room.messages.slice(-60);
+  }
+}
+
+function startMatch(room: InternalRoom) {
+  clearRoomTimers(room);
+
+  // Reset all player match stats
+  const now = Date.now();
+  for (const p of room.players.values()) {
+    p.score = 0;
+    p.correctCount = 0;
+    p.wrongCount = 0;
+    p.streak = 0;
+    p.totalTimeMs = 0;
+    p.speedIndex = 0;
+    p.speedFinished = false;
+    p.speedQuestionEndsAt = 0;
+    p.answeredCurrentRound = false;
+    p.lastAnswerCorrect = null;
+    p.cooldownUntil = 0;
+    p.syncChoice = null;
+    p.wordRevealedSet = new Set();
+    p.wordMistakes = 0;
+    p.wordSolved = false;
+  }
+
+  room.messages = [];
+  room.currentRound = 0;
+  room.reveal = null;
+
+  const mode = room.settings.mode;
+  if (mode === 'speed_quiz' || mode === 'sync_blitz' || mode === 'open_duel') {
+    room.questions = selectEgeQuestions(
+      room.settings.topic,
+      room.settings.roundsCount,
+      room.settings.shuffleOptions
+    );
+    room.totalRounds = room.questions.length;
+  } else if (mode === 'draw_guess') {
+    let pool = DRAW_PROMPTS.filter(
+      (d) => room.settings.drawCategory === 'all' || d.category === room.settings.drawCategory
+    );
+    if (pool.length === 0) pool = [...DRAW_PROMPTS];
+    const items: DrawPromptItem[] = [];
+    while (items.length < room.settings.roundsCount) {
+      items.push(...shuffleArray(pool));
+    }
+    room.drawPrompts = items.slice(0, room.settings.roundsCount);
+    room.totalRounds = room.drawPrompts.length;
+  } else if (mode === 'word_guess') {
+    let pool = WORD_GUESS_ITEMS.filter(
+      (w) => room.settings.wordCategory === 'all' || w.category === room.settings.wordCategory
+    );
+    if (pool.length === 0) pool = [...WORD_GUESS_ITEMS];
+    const items: WordGuessItem[] = [];
+    while (items.length < room.settings.roundsCount) {
+      items.push(...shuffleArray(pool));
+    }
+    room.wordItems = items.slice(0, room.settings.roundsCount);
+    room.totalRounds = room.wordItems.length;
+  }
+
+  if (mode === 'speed_quiz') {
+    room.status = 'playing';
+    room.roundStartedAt = now;
+    const totalMs = room.settings.perQuestionTimerEnabled
+      ? room.questions.length * room.settings.timePerRoundSec * 1000
+      : room.settings.totalTimeSec * 1000;
+    room.roundEndsAt = now + totalMs;
+
+    if (room.settings.perQuestionTimerEnabled) {
+      for (const p of room.players.values()) {
+        p.speedQuestionEndsAt = now + room.settings.timePerRoundSec * 1000;
+      }
+      room.hintTimer = setInterval(() => {
+        if (room.status !== 'playing') return;
+        const tickNow = Date.now();
+        let changed = false;
+        for (const p of room.players.values()) {
+          if (p.connected && !p.speedFinished && p.speedQuestionEndsAt > 0 && tickNow >= p.speedQuestionEndsAt) {
+            p.streak = 0;
+            p.wrongCount += 1;
+            p.score += room.settings.timeoutPenalty;
+            p.lastAnswerCorrect = false;
+            p.speedIndex += 1;
+            if (p.speedIndex >= room.questions.length) {
+              p.speedFinished = true;
+              p.totalTimeMs = tickNow - room.roundStartedAt;
+            } else {
+              p.speedQuestionEndsAt = tickNow + room.settings.timePerRoundSec * 1000;
+            }
+            changed = true;
+          }
+        }
+        if (changed) {
+          const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
+          if (connectedPlayers.length > 0 && connectedPlayers.every((p) => p.speedFinished)) {
+            finishMatch(room);
+          } else {
+            broadcastRoomState(room);
+          }
+        }
+      }, 450);
+    }
+
+    addSystemMessage(room, 'Гонка на скорость началась! Решайте задания ЕГЭ быстрее соперников.');
+    room.roundTimer = setTimeout(() => {
+      if (!room.settings.perQuestionTimerEnabled && room.settings.timeoutPenalty < 0) {
+        for (const p of room.players.values()) {
+          if (p.connected && !p.speedFinished) {
+            const missed = Math.max(1, room.questions.length - p.speedIndex);
+            p.score += room.settings.timeoutPenalty * missed;
+          }
+        }
+      }
+      finishMatch(room);
+    }, totalMs);
+    broadcastRoomState(room);
+  } else {
+    beginRound(room, 0);
+  }
+}
+
+function beginRound(room: InternalRoom, roundIndex: number) {
+  clearRoomTimers(room);
+
+  if (roundIndex >= room.totalRounds) {
+    finishMatch(room);
+    return;
+  }
+
+  room.currentRound = roundIndex;
+  room.status = 'playing';
+  room.reveal = null;
+  room.roundStartedAt = Date.now();
+  const durationMs = room.settings.timePerRoundSec * 1000;
+  room.roundEndsAt = room.roundStartedAt + durationMs;
+
+  for (const p of room.players.values()) {
+    p.answeredCurrentRound = false;
+    p.lastAnswerCorrect = null;
+    p.syncChoice = null;
+    p.cooldownUntil = 0;
+    p.wordRevealedSet = new Set();
+    p.wordMistakes = 0;
+    p.wordSolved = false;
+  }
+
+  const mode = room.settings.mode;
+
+  if (mode === 'draw_guess') {
+    const playerIds = Array.from(room.players.values())
+      .filter((p) => p.connected)
+      .map((p) => p.id);
+    const allIds = playerIds.length > 0 ? playerIds : Array.from(room.players.keys());
+    room.drawerId = allIds[roundIndex % allIds.length] || room.hostId;
+    room.strokes = [];
+    room.guessedPlayerIds = new Set();
+    room.drawRevealedIndices = new Set();
+    const drawer = room.players.get(room.drawerId);
+    addSystemMessage(room, `Раунд ${roundIndex + 1}: рисует ${drawer?.name ?? 'участник'}.`);
+
+    if (room.settings.drawAutoHints) {
+      const prompt = room.drawPrompts[roundIndex];
+      if (prompt) {
+        const letterIndices = prompt.word
+          .split('')
+          .map((ch, idx) => (ch !== ' ' && ch !== '-' ? idx : -1))
+          .filter((idx) => idx >= 0);
+        const hintStepMs = Math.max(8000, Math.floor(durationMs / 4));
+        room.hintTimer = setInterval(() => {
+          if (room.status !== 'playing') return;
+          const remaining = letterIndices.filter((idx) => !room.drawRevealedIndices.has(idx));
+          if (remaining.length > 1) {
+            const pick = remaining[crypto.randomInt(0, remaining.length)];
+            room.drawRevealedIndices.add(pick);
+            broadcastRoomState(room);
+          }
+        }, hintStepMs);
+      }
+    }
+  } else if (mode === 'word_guess') {
+    room.wordSharedRevealed = new Set();
+    room.wordSolvedByIds = new Set();
+    addSystemMessage(room, `Раунд ${roundIndex + 1}: новое математическое понятие!`);
+    // Periodically broadcast so progressive clues (clue2 at 30%, clue3 at 60%) unlock cleanly
+    room.hintTimer = setInterval(() => {
+      if (room.status === 'playing') {
+        broadcastRoomState(room);
+      }
+    }, Math.max(3000, Math.floor(durationMs * 0.15)));
+  }
+
+  room.roundTimer = setTimeout(() => {
+    endRoundWithReveal(room);
+  }, durationMs);
+
+  broadcastRoomState(room);
+}
+
+function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
+  clearRoomTimers(room);
+  if (room.status === 'finished') return;
+
+  room.status = 'round_reveal';
+  const mode = room.settings.mode;
+
+  if (mode === 'sync_blitz') {
+    const q = room.questions[room.currentRound];
+    const playerResults: Record<string, { answered: boolean; correct: boolean; choice?: string }> = {};
+    for (const p of room.players.values()) {
+      const answered = p.answeredCurrentRound && p.syncChoice != null;
+      const correct = answered && q ? p.syncChoice === q.correctAnswer : false;
+      if (answered) {
+        if (correct) {
+          p.streak += 1;
+          const bonus = room.settings.streakBonus && p.streak >= 2 ? 2 : 0;
+          p.score += room.settings.correctPoints + bonus;
+          p.correctCount += 1;
+        } else {
+          p.streak = 0;
+          p.wrongCount += 1;
+          p.score += room.settings.wrongPenalty;
+        }
+        p.lastAnswerCorrect = correct;
+      } else {
+        p.streak = 0;
+        p.wrongCount += 1;
+        p.score += room.settings.timeoutPenalty;
+        p.lastAnswerCorrect = false;
+      }
+      playerResults[p.id] = { answered, correct, choice: p.syncChoice ?? undefined };
+    }
+    room.reveal = {
+      correctAnswer: q?.correctAnswer ?? '',
+      explanation: q?.explanation,
+      playerResults,
+    };
+  } else if (mode === 'open_duel') {
+    const q = room.questions[room.currentRound];
+    const winner = winnerId ? room.players.get(winnerId) : undefined;
+    if (!winner && room.settings.timeoutPenalty < 0) {
+      for (const p of room.players.values()) {
+        if (p.connected) {
+          p.score += room.settings.timeoutPenalty;
+        }
+      }
+    }
+    room.reveal = {
+      correctAnswer: q?.correctAnswer ?? '',
+      explanation: q?.explanation,
+      winnerId: winner?.id,
+      winnerName: winner?.name,
+    };
+  } else if (mode === 'draw_guess') {
+    const prompt = room.drawPrompts[room.currentRound];
+    if (room.settings.timeoutPenalty < 0) {
+      for (const p of room.players.values()) {
+        if (p.connected && p.id !== room.drawerId && !room.guessedPlayerIds.has(p.id)) {
+          p.score += room.settings.timeoutPenalty;
+        }
+      }
+    }
+    room.reveal = {
+      correctAnswer: prompt?.word.toUpperCase() ?? '',
+      explanation: prompt?.hint,
+    };
+  } else if (mode === 'word_guess') {
+    const w = room.wordItems[room.currentRound];
+    const winner = winnerId ? room.players.get(winnerId) : undefined;
+    if (!winner && room.settings.timeoutPenalty < 0) {
+      for (const p of room.players.values()) {
+        if (p.connected && !p.wordSolved) {
+          p.score += room.settings.timeoutPenalty;
+        }
+      }
+    }
+    if (w) {
+      for (const ch of w.word) {
+        room.wordSharedRevealed.add(ch.replace(/Ё/g, 'Е'));
+      }
+      for (const p of room.players.values()) {
+        for (const ch of w.word) {
+          p.wordRevealedSet.add(ch.replace(/Ё/g, 'Е'));
+        }
+      }
+    }
+    room.reveal = {
+      correctAnswer: w?.word ?? '',
+      explanation: w?.clue1,
+      winnerId: winner?.id,
+      winnerName: winner?.name,
+    };
+  }
+
+  broadcastRoomState(room);
+
+  const revealDuration = mode === 'sync_blitz' ? 4500 : 3200;
+  room.revealTimer = setTimeout(() => {
+    if (room.status === 'round_reveal') {
+      beginRound(room, room.currentRound + 1);
+    }
+  }, revealDuration);
+}
+
+function finishMatch(room: InternalRoom) {
+  clearRoomTimers(room);
+  room.status = 'finished';
+  addSystemMessage(room, 'Матч завершён! Итоги опубликованы в таблице лидеров.');
+  broadcastRoomState(room);
+}
+
+function pauseMatch(room: InternalRoom) {
+  if (room.status !== 'playing') return;
+  const remaining = Math.max(1000, room.roundEndsAt - Date.now());
+  clearRoomTimers(room);
+  room.pauseRemainingMs = remaining;
+  room.status = 'paused';
+  addSystemMessage(room, 'Хост поставил игру на паузу.');
+  broadcastRoomState(room);
+}
+
+function resumeMatch(room: InternalRoom) {
+  if (room.status !== 'paused') return;
+  const remaining = Math.max(1000, room.pauseRemainingMs || 15000);
+  room.pauseRemainingMs = 0;
+  room.status = 'playing';
+  room.roundEndsAt = Date.now() + remaining;
+
+  room.roundTimer = setTimeout(() => {
+    if (room.settings.mode === 'speed_quiz') {
+      finishMatch(room);
+    } else {
+      endRoundWithReveal(room);
+    }
+  }, remaining);
+
+  addSystemMessage(room, 'Игра продолжена!');
+  broadcastRoomState(room);
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, roomsCount: rooms.size });
+  });
+
+  app.get('/api/rooms/:code', (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ exists: false, message: 'Комната с таким кодом не найдена' });
+      return;
+    }
+    res.json({
+      exists: true,
+      code: room.code,
+      status: room.status,
+      mode: room.settings.mode,
+      playerCount: room.players.size,
+    });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws: WebSocket) => {
+    let attachedRoomCode: string | null = null;
+    let attachedPlayerId: string | null = null;
+
+    ws.on('message', (raw) => {
+      let parsed: { event?: string; data?: Record<string, unknown> };
+      try {
+        parsed = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      const event = parsed.event;
+      const data = parsed.data || {};
+
+      if (event === 'room:create') {
+        const code = generateRoomCode();
+        const playerId = generateId('p');
+        const playerToken = generateId('tok');
+        const settings = sanitizeSettings(data.settings as Partial<RoomSettings>);
+
+        const hostPlayer: InternalPlayer = {
+          id: playerId,
+          token: playerToken,
+          ws,
+          name: sanitizeName(data.playerName),
+          color: sanitizeColor(data.playerColor),
+          animal: sanitizeAnimal(data.playerAnimal),
+          isHost: true,
+          connected: true,
+          score: 0,
+          correctCount: 0,
+          wrongCount: 0,
+          streak: 0,
+          totalTimeMs: 0,
+          speedIndex: 0,
+          speedFinished: false,
+          speedQuestionEndsAt: 0,
+          answeredCurrentRound: false,
+          lastAnswerCorrect: null,
+          cooldownUntil: 0,
+          wordRevealedSet: new Set(),
+          wordRevealedLetters: [],
+          wordMistakes: 0,
+          wordSolved: false,
+        };
+
+        const room: InternalRoom = {
+          code,
+          status: 'lobby',
+          settings,
+          hostId: playerId,
+          players: new Map([[playerId, hostPlayer]]),
+          currentRound: 0,
+          totalRounds: settings.roundsCount,
+          roundStartedAt: 0,
+          roundEndsAt: 0,
+          pauseRemainingMs: 0,
+          questions: [],
+          drawPrompts: [],
+          wordItems: [],
+          drawerId: null,
+          strokes: [],
+          guessedPlayerIds: new Set(),
+          drawRevealedIndices: new Set(),
+          wordSharedRevealed: new Set(),
+          wordSolvedByIds: new Set(),
+          reveal: null,
+          messages: [],
+          roundTimer: null,
+          hintTimer: null,
+          revealTimer: null,
+          createdAt: Date.now(),
+        };
+
+        addSystemMessage(room, `Комната ${code} создана. Поделитесь кодом с другими участниками.`);
+        rooms.set(code, room);
+        attachedRoomCode = code;
+        attachedPlayerId = playerId;
+
+        sendToPlayer(hostPlayer, 'session:joined', {
+          code,
+          playerId,
+          playerToken,
+        });
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (event === 'room:join') {
+        const code = String(data.code || '').trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          ws.send(
+            JSON.stringify({
+              event: 'room:error',
+              data: { message: 'Комната с таким кодом не найдена. Проверьте код доступа.' },
+            })
+          );
+          return;
+        }
+
+        const existingToken = typeof data.playerToken === 'string' ? data.playerToken : null;
+        let player: InternalPlayer | undefined;
+        if (existingToken) {
+          for (const candidate of room.players.values()) {
+            if (candidate.token === existingToken) {
+              player = candidate;
+              break;
+            }
+          }
+        }
+
+        if (player) {
+          player.ws = ws;
+          player.connected = true;
+          if (typeof data.playerName === 'string' && data.playerName.trim()) {
+            player.name = sanitizeName(data.playerName);
+          }
+          if (data.playerColor) {
+            player.color = sanitizeColor(data.playerColor);
+          }
+          if (data.playerAnimal) {
+            player.animal = sanitizeAnimal(data.playerAnimal);
+          }
+        } else {
+          const playerId = generateId('p');
+          const playerToken = generateId('tok');
+          player = {
+            id: playerId,
+            token: playerToken,
+            ws,
+            name: sanitizeName(data.playerName),
+            color: sanitizeColor(data.playerColor),
+            animal: sanitizeAnimal(data.playerAnimal),
+            isHost: false,
+            connected: true,
+            score: 0,
+            correctCount: 0,
+            wrongCount: 0,
+            streak: 0,
+            totalTimeMs: 0,
+            speedIndex: 0,
+            speedFinished: false,
+            speedQuestionEndsAt: 0,
+            answeredCurrentRound: false,
+            lastAnswerCorrect: null,
+            cooldownUntil: 0,
+            wordRevealedSet: new Set(),
+            wordRevealedLetters: [],
+            wordMistakes: 0,
+            wordSolved: false,
+          };
+          room.players.set(playerId, player);
+          addSystemMessage(room, `${player.name} присоединился к комнате.`);
+        }
+
+        attachedRoomCode = code;
+        attachedPlayerId = player.id;
+
+        sendToPlayer(player, 'session:joined', {
+          code,
+          playerId: player.id,
+          playerToken: player.token,
+        });
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (!attachedRoomCode || !attachedPlayerId) return;
+      const room = rooms.get(attachedRoomCode);
+      if (!room) return;
+      const player = room.players.get(attachedPlayerId);
+      if (!player) return;
+
+      // Host-only controls
+      const isHost = player.id === room.hostId;
+
+      if (event === 'room:update_settings' && isHost && room.status === 'lobby') {
+        room.settings = sanitizeSettings(data.settings as Partial<RoomSettings>);
+        room.totalRounds = room.settings.roundsCount;
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (event === 'player:set_animal' && room.status === 'lobby') {
+        player.animal = sanitizeAnimal(data.animal);
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (event === 'game:start' && isHost) {
+        startMatch(room);
+        return;
+      }
+
+      if (event === 'game:pause' && isHost) {
+        pauseMatch(room);
+        return;
+      }
+
+      if (event === 'game:resume' && isHost) {
+        resumeMatch(room);
+        return;
+      }
+
+      if (event === 'game:next' && isHost) {
+        if (room.settings.mode === 'speed_quiz') {
+          finishMatch(room);
+        } else if (room.status === 'playing') {
+          endRoundWithReveal(room);
+        } else if (room.status === 'round_reveal') {
+          beginRound(room, room.currentRound + 1);
+        }
+        return;
+      }
+
+      if (event === 'game:end' && isHost) {
+        finishMatch(room);
+        return;
+      }
+
+      if (event === 'game:restart' && isHost) {
+        clearRoomTimers(room);
+        room.status = 'lobby';
+        room.currentRound = 0;
+        room.reveal = null;
+        room.strokes = [];
+        for (const p of room.players.values()) {
+          p.score = 0;
+          p.correctCount = 0;
+          p.wrongCount = 0;
+          p.streak = 0;
+          p.totalTimeMs = 0;
+          p.speedIndex = 0;
+          p.speedFinished = false;
+          p.answeredCurrentRound = false;
+          p.lastAnswerCorrect = null;
+          p.wordMistakes = 0;
+          p.wordSolved = false;
+          p.wordRevealedSet = new Set();
+        }
+        addSystemMessage(room, 'Хост вернул комнату в лобби для новой игры.');
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (event === 'player:kick' && isHost) {
+        const targetId = String(data.targetId || '');
+        if (targetId && targetId !== room.hostId && room.players.has(targetId)) {
+          const target = room.players.get(targetId)!;
+          sendToPlayer(target, 'room:kicked', { message: 'Хост исключил вас из комнаты.' });
+          target.ws?.close();
+          room.players.delete(targetId);
+          addSystemMessage(room, `${target.name} исключён из комнаты.`);
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      if (event === 'chat:send') {
+        const text = typeof data.text === 'string' ? data.text.trim().slice(0, 160) : '';
+        if (!text) return;
+        room.messages.push({
+          id: generateId('msg'),
+          playerId: player.id,
+          playerName: player.name,
+          playerColor: player.color,
+          text,
+          isCorrect: false,
+          timestamp: Date.now(),
+        });
+        if (room.messages.length > 60) room.messages = room.messages.slice(-60);
+        broadcastRoomState(room);
+        return;
+      }
+
+      // Active gameplay actions require playing status
+      if (room.status !== 'playing') return;
+
+      // MODE 1: SPEED QUIZ
+      if (event === 'quiz:speed_answer' && room.settings.mode === 'speed_quiz') {
+        if (player.speedFinished) return;
+        const q = room.questions[player.speedIndex];
+        if (!q) return;
+
+        const choice = String(data.answer ?? '');
+        const correct = choice === q.correctAnswer;
+        if (correct) {
+          player.streak += 1;
+          const bonus = room.settings.streakBonus && player.streak >= 3 ? 2 : 0;
+          player.score += room.settings.correctPoints + bonus;
+          player.correctCount += 1;
+        } else {
+          player.streak = 0;
+          player.wrongCount += 1;
+          player.score += room.settings.wrongPenalty;
+        }
+        player.lastAnswerCorrect = correct;
+        player.speedIndex += 1;
+
+        if (player.speedIndex >= room.questions.length) {
+          player.speedFinished = true;
+          player.totalTimeMs = Date.now() - room.roundStartedAt;
+          addSystemMessage(
+            room,
+            `${player.name} завершил гонку за ${(player.totalTimeMs / 1000).toFixed(1)} сек!`
+          );
+        } else if (room.settings.perQuestionTimerEnabled) {
+          player.speedQuestionEndsAt = Date.now() + room.settings.timePerRoundSec * 1000;
+        }
+
+        // Send private feedback on whether last choice was right
+        sendToPlayer(player, 'quiz:speed_feedback', {
+          correct,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+        });
+
+        // If all connected players finished, end match early!
+        const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
+        if (connectedPlayers.length > 0 && connectedPlayers.every((p) => p.speedFinished)) {
+          finishMatch(room);
+        } else {
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      // MODE 2: SYNC BLITZ
+      if (event === 'quiz:sync_answer' && room.settings.mode === 'sync_blitz') {
+        if (player.answeredCurrentRound) return;
+        const choice = String(data.choice ?? '');
+        player.syncChoice = choice;
+        player.answeredCurrentRound = true;
+        player.totalTimeMs += Date.now() - room.roundStartedAt;
+
+        const connected = Array.from(room.players.values()).filter((p) => p.connected);
+        if (
+          room.settings.earlyRevealOnAllAnswered &&
+          connected.length > 0 &&
+          connected.every((p) => p.answeredCurrentRound)
+        ) {
+          endRoundWithReveal(room);
+        } else {
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      // MODE 3: OPEN DUEL (First-to-Answer)
+      if (event === 'quiz:open_answer' && room.settings.mode === 'open_duel') {
+        const now = Date.now();
+        if (now < player.cooldownUntil) return;
+
+        const q = room.questions[room.currentRound];
+        if (!q) return;
+
+        const text = String(data.text ?? '');
+        if (!text.trim()) return;
+
+        if (isCorrectAnswer(q, text)) {
+          player.score += room.settings.correctPoints;
+          player.correctCount += 1;
+          player.streak += 1;
+          player.lastAnswerCorrect = true;
+          player.totalTimeMs += now - room.roundStartedAt;
+          addSystemMessage(
+            room,
+            `⚡ ${player.name} первым дал верный ответ (${q.correctAnswer}) и получил +${room.settings.correctPoints} б.!`
+          );
+          endRoundWithReveal(room, player.id);
+        } else {
+          player.score += room.settings.wrongPenalty;
+          player.wrongCount += 1;
+          player.streak = 0;
+          player.lastAnswerCorrect = false;
+          if (room.settings.cooldownAfterWrongSec > 0) {
+            player.cooldownUntil = now + room.settings.cooldownAfterWrongSec * 1000;
+          }
+          addSystemMessage(
+            room,
+            `${player.name} ошибся (${room.settings.wrongPenalty} б.). Задача остаётся активной!`
+          );
+          sendToPlayer(player, 'quiz:open_feedback', {
+            correct: false,
+            cooldownUntil: player.cooldownUntil,
+          });
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      // MODE 4: DRAW & GUESS
+      if (room.settings.mode === 'draw_guess') {
+        if (event === 'draw:stroke_start' && player.id === room.drawerId) {
+          const stroke: DrawStroke = {
+            id: String(data.id || generateId('s')),
+            playerId: player.id,
+            color: String(data.color || '#0F172A'),
+            width: Math.min(24, Math.max(2, Number(data.width) || 4)),
+            points: Array.isArray(data.points) ? (data.points as { x: number; y: number }[]) : [],
+            isEraser: Boolean(data.isEraser),
+          };
+          room.strokes.push(stroke);
+          broadcastEvent(room, 'draw:stroke_start', stroke);
+          return;
+        }
+
+        if (event === 'draw:stroke_append' && player.id === room.drawerId) {
+          const strokeId = String(data.id || '');
+          const point = data.point as { x: number; y: number } | undefined;
+          if (!point || typeof point.x !== 'number' || typeof point.y !== 'number') return;
+          const target = room.strokes.find((s) => s.id === strokeId);
+          if (target) {
+            target.points.push(point);
+            broadcastEvent(room, 'draw:stroke_append', { id: strokeId, point });
+          }
+          return;
+        }
+
+        if (event === 'draw:undo' && player.id === room.drawerId) {
+          room.strokes.pop();
+          broadcastRoomState(room);
+          return;
+        }
+
+        if (event === 'draw:clear' && player.id === room.drawerId) {
+          room.strokes = [];
+          broadcastRoomState(room);
+          return;
+        }
+
+        if (event === 'draw:guess' && player.id !== room.drawerId) {
+          if (room.guessedPlayerIds.has(player.id)) return;
+          const text = String(data.text || '').trim().slice(0, 80);
+          if (!text) return;
+
+          const prompt = room.drawPrompts[room.currentRound];
+          if (!prompt) return;
+
+          const normGuess = normalizeRussianWord(text);
+          const normSecret = normalizeRussianWord(prompt.word);
+
+          if (normGuess === normSecret) {
+            room.guessedPlayerIds.add(player.id);
+            const speedRatio = Math.max(
+              0.2,
+              (room.roundEndsAt - Date.now()) / (room.settings.timePerRoundSec * 1000)
+            );
+            const guesserPts = Math.round(room.settings.correctPoints + speedRatio * 5);
+            player.score += guesserPts;
+            player.correctCount += 1;
+            const drawer = room.drawerId ? room.players.get(room.drawerId) : undefined;
+            if (drawer) {
+              drawer.score += Math.max(1, Math.round(room.settings.correctPoints * 0.5));
+            }
+            room.messages.push({
+              id: generateId('msg'),
+              playerId: player.id,
+              playerName: player.name,
+              playerColor: player.color,
+              text: `Угадал слово! (+${guesserPts} б.)`,
+              isCorrect: true,
+              timestamp: Date.now(),
+            });
+
+            const eligibleGuessers = Array.from(room.players.values()).filter(
+              (p) => p.connected && p.id !== room.drawerId
+            );
+            if (
+              eligibleGuessers.length > 0 &&
+              eligibleGuessers.every((p) => room.guessedPlayerIds.has(p.id))
+            ) {
+              endRoundWithReveal(room, player.id);
+            } else {
+              broadcastRoomState(room);
+            }
+          } else {
+            if (room.settings.wrongPenalty < 0) {
+              player.score += room.settings.wrongPenalty;
+            }
+            room.messages.push({
+              id: generateId('msg'),
+              playerId: player.id,
+              playerName: player.name,
+              playerColor: player.color,
+              text,
+              isCorrect: false,
+              timestamp: Date.now(),
+            });
+            if (room.messages.length > 60) room.messages = room.messages.slice(-60);
+            broadcastRoomState(room);
+          }
+          return;
+        }
+      }
+
+      // MODE 5: WORD GUESS
+      if (room.settings.mode === 'word_guess') {
+        const w = room.wordItems[room.currentRound];
+        if (!w) return;
+        const normTarget = normalizeRussianWord(w.word);
+
+        if (event === 'word:guess_letter') {
+          if (player.wordSolved || player.wordMistakes >= room.settings.wordMaxMistakes) return;
+          const rawLetter = String(data.letter || '').trim().slice(0, 1);
+          const letter = normalizeRussianWord(rawLetter);
+          if (!letter || !/^[А-ЯA-Z]$/.test(letter)) return;
+
+          const activeSet = room.settings.wordCompetitiveFirst
+            ? room.wordSharedRevealed
+            : player.wordRevealedSet;
+
+          if (activeSet.has(letter)) return;
+
+          if (normTarget.includes(letter)) {
+            activeSet.add(letter);
+            player.score += Math.max(1, Math.round(room.settings.correctPoints * 0.25));
+            const allLettersFound = normTarget
+              .split('')
+              .every((ch) => ch === ' ' || ch === '-' || activeSet.has(ch));
+
+            if (allLettersFound) {
+              player.wordSolved = true;
+              player.correctCount += 1;
+              player.score += room.settings.correctPoints;
+              room.wordSolvedByIds.add(player.id);
+              addSystemMessage(room, `${player.name} полностью открыл термин «${w.word}»!`);
+              if (room.settings.wordCompetitiveFirst) {
+                endRoundWithReveal(room, player.id);
+                return;
+              }
+            }
+          } else {
+            player.wordMistakes += 1;
+            player.wrongCount += 1;
+            player.score += room.settings.wrongPenalty;
+          }
+          broadcastRoomState(room);
+          return;
+        }
+
+        if (event === 'word:guess_full') {
+          if (player.wordSolved || player.wordMistakes >= room.settings.wordMaxMistakes) return;
+          const text = String(data.text || '').trim();
+          if (!text) return;
+          const normAttempt = normalizeRussianWord(text);
+
+          if (normAttempt === normTarget) {
+            player.wordSolved = true;
+            player.correctCount += 1;
+            const speedBonus = Math.max(
+              2,
+              Math.round(((room.roundEndsAt - Date.now()) / 1000) * 0.3)
+            );
+            player.score += room.settings.correctPoints + speedBonus;
+            room.wordSolvedByIds.add(player.id);
+            for (const ch of normTarget) {
+              player.wordRevealedSet.add(ch);
+              room.wordSharedRevealed.add(ch);
+            }
+            addSystemMessage(
+              room,
+              `🎯 ${player.name} угадал термин «${w.word}» (+${room.settings.correctPoints + speedBonus} б.)!`
+            );
+
+            const connected = Array.from(room.players.values()).filter((p) => p.connected);
+            if (
+              room.settings.wordCompetitiveFirst ||
+              (connected.length > 0 && connected.every((p) => p.wordSolved))
+            ) {
+              endRoundWithReveal(room, player.id);
+              return;
+            }
+          } else {
+            player.wordMistakes += 1;
+            player.wrongCount += 1;
+            player.score += room.settings.wrongPenalty;
+            sendToPlayer(player, 'word:feedback', {
+              correct: false,
+              message: `Неверное слово! ${room.settings.wrongPenalty} б. и −1 попытка.`,
+            });
+          }
+          broadcastRoomState(room);
+          return;
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      if (!attachedRoomCode || !attachedPlayerId) return;
+      const room = rooms.get(attachedRoomCode);
+      if (!room) return;
+      const player = room.players.get(attachedPlayerId);
+      if (!player) return;
+
+      player.connected = false;
+      player.ws = null;
+
+      // Reassign host if host disconnected and another connected player exists
+      if (room.hostId === player.id) {
+        const nextHost = Array.from(room.players.values()).find((p) => p.connected);
+        if (nextHost) {
+          room.hostId = nextHost.id;
+          nextHost.isHost = true;
+          player.isHost = false;
+          addSystemMessage(room, `${nextHost.name} стал новым хостом комнаты.`);
+        }
+      }
+
+      broadcastRoomState(room);
+
+      // Clean up empty rooms after 15 minutes
+      setTimeout(() => {
+        const current = rooms.get(attachedRoomCode!);
+        if (!current) return;
+        const anyConnected = Array.from(current.players.values()).some((p) => p.connected);
+        if (!anyConnected) {
+          clearRoomTimers(current);
+          rooms.delete(attachedRoomCode!);
+        }
+      }, 15 * 60 * 1000);
+    });
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`MatArena EGE server running on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

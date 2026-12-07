@@ -1,0 +1,718 @@
+import React from 'react';
+import {
+  SlidersHorizontal,
+  Clock,
+  Hash,
+  AlertTriangle,
+  Sparkles,
+  Palette,
+  BookMarked,
+  Heart,
+  Check,
+  Award,
+  TimerOff,
+  EyeOff,
+} from 'lucide-react';
+import { EGE_TASK_CATEGORIES } from '../shared/egeData';
+import { GameMode, RoomSettings } from '../shared/types';
+import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
+import { EGE_TASK_ICONS, GAME_MODE_ICONS } from './EgeIcons';
+
+interface Props {
+  settings: RoomSettings;
+  onChange: (next: RoomSettings) => void;
+  disabled?: boolean;
+  hideModeGrid?: boolean;
+}
+
+export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
+  mode: 'sync_blitz',
+  topic: { taskNumber: 'all', subtopicId: 'all' },
+  roundsCount: 8,
+  timePerRoundSec: 60,
+  totalTimeSec: 180,
+  perQuestionTimerEnabled: false,
+  correctPoints: 10,
+  wrongPenalty: 0,
+  timeoutPenalty: 0,
+  hideLiveLeaderboard: true,
+  shuffleOptions: true,
+  earlyRevealOnAllAnswered: true,
+  streakBonus: true,
+  cooldownAfterWrongSec: 3,
+  drawCategory: 'all',
+  drawAutoHints: true,
+  drawLimitedPalette: false,
+  wordCategory: 'all',
+  wordMaxMistakes: 7,
+  wordCompetitiveFirst: true,
+};
+
+export const RoomSettingsEditor: React.FC<Props> = ({
+  settings,
+  onChange,
+  disabled = false,
+  hideModeGrid = false,
+}) => {
+  const isQuizMode =
+    settings.mode === 'speed_quiz' ||
+    settings.mode === 'sync_blitz' ||
+    settings.mode === 'open_duel';
+
+  const selectedTaskMeta =
+    settings.topic.taskNumber === 'all'
+      ? null
+      : EGE_TASK_CATEGORIES.find((t) => t.taskNumber === settings.topic.taskNumber) || null;
+
+  const update = (patch: Partial<RoomSettings>) => {
+    onChange({ ...settings, ...patch });
+  };
+
+  const handleModeSelect = (mode: GameMode) => {
+    const patch: Partial<RoomSettings> = { mode };
+    if (mode === 'open_duel') {
+      patch.correctPoints = 1;
+      patch.wrongPenalty = -1;
+      patch.timeoutPenalty = 0;
+      patch.timePerRoundSec = 90;
+      patch.hideLiveLeaderboard = false;
+    } else if (mode === 'sync_blitz') {
+      patch.correctPoints = 10;
+      patch.wrongPenalty = 0;
+      patch.timeoutPenalty = -2;
+      patch.timePerRoundSec = 60;
+      patch.hideLiveLeaderboard = true;
+    } else if (mode === 'speed_quiz') {
+      patch.correctPoints = 10;
+      patch.wrongPenalty = 0;
+      patch.timeoutPenalty = 0;
+      patch.hideLiveLeaderboard = false;
+    } else if (mode === 'draw_guess') {
+      patch.correctPoints = 10;
+      patch.wrongPenalty = 0;
+      patch.timeoutPenalty = 0;
+      patch.roundsCount = 5;
+      patch.timePerRoundSec = 75;
+      patch.hideLiveLeaderboard = true;
+    } else if (mode === 'word_guess') {
+      patch.correctPoints = 15;
+      patch.wrongPenalty = -1;
+      patch.timeoutPenalty = 0;
+      patch.roundsCount = 6;
+      patch.timePerRoundSec = 60;
+      patch.hideLiveLeaderboard = true;
+    }
+    update(patch);
+  };
+
+  const activeMeta = GAME_MODES_META[settings.mode];
+  const activeToken = ACCENT_TOKENS[activeMeta.accent];
+
+  return (
+    <div className="space-y-5">
+      {/* Mode Selection Grid (shown in Lobby, hidden in Stage 2 of Create Modal) */}
+      {!hideModeGrid && (
+        <div>
+          <label className="block text-sm font-semibold text-slate-900 mb-2.5">
+            Режим игры
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {(Object.keys(GAME_MODES_META) as GameMode[]).map((modeKey) => {
+              const meta = GAME_MODES_META[modeKey];
+              const token = ACCENT_TOKENS[meta.accent];
+              const active = settings.mode === modeKey;
+              return (
+                <button
+                  key={modeKey}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => handleModeSelect(modeKey)}
+                  className={`text-left p-3 rounded-xl border transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                    active
+                      ? `${token.bgSoft} ${token.border} ring-1 ring-inset ring-current ${token.text}`
+                      : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
+                  } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                >
+                  <div className="flex items-center gap-2.5 font-semibold text-sm">
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        active ? `${token.bg} text-white` : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {GAME_MODE_ICONS[modeKey]}
+                    </span>
+                    <span className="truncate">{meta.title}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Mode Description Banner */}
+      <div className={`rounded-2xl border p-4 space-y-2 ${activeToken.bgSoft} ${activeToken.border}`}>
+        <div className="flex items-center gap-2.5">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${activeToken.bg} text-white`}
+          >
+            {GAME_MODE_ICONS[settings.mode]}
+          </div>
+          <div>
+            <div className="text-sm font-bold text-slate-900">{activeMeta.title}</div>
+            <div className="text-xs text-slate-600">{activeMeta.subtitle}</div>
+          </div>
+        </div>
+        <p className="text-xs text-slate-700 leading-relaxed">{activeMeta.description}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          {activeMeta.rulesSummary.map((rule, i) => (
+            <div
+              key={i}
+              className="flex items-start gap-1.5 text-[11px] text-slate-700 bg-white/85 rounded-lg px-2.5 py-1.5 border border-white"
+            >
+              <Check className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${activeToken.text}`} />
+              <span>{rule}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* EGE Task & Subtopic Selection */}
+      {isQuizMode && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <SlidersHorizontal className="w-4 h-4 text-slate-500" />
+            <span>Тема заданий ЕГЭ</span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => update({ topic: { taskNumber: 'all', subtopicId: 'all' } })}
+              className={`col-span-2 sm:col-span-3 px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold transition-all duration-150 active:scale-[0.99] cursor-pointer flex items-center gap-2.5 ${
+                settings.topic.taskNumber === 'all'
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Весь профиль ЕГЭ (все задания №1–№12)</span>
+            </button>
+
+            {EGE_TASK_CATEGORIES.map((cat) => {
+              const active = settings.topic.taskNumber === cat.taskNumber;
+              const token = ACCENT_TOKENS[cat.accent];
+              return (
+                <button
+                  key={cat.taskNumber}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    update({ topic: { taskNumber: cat.taskNumber, subtopicId: 'all' } })
+                  }
+                  className={`p-2.5 rounded-xl border text-left transition-all duration-150 active:scale-[0.97] cursor-pointer flex items-center gap-2 ${
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      active ? 'bg-white/15 text-white' : `${token.bgSoft} ${token.text}`
+                    }`}
+                  >
+                    {EGE_TASK_ICONS[cat.taskNumber]}
+                  </span>
+                  <div className="min-w-0">
+                    <div
+                      className={`font-mono text-[10px] font-bold ${
+                        active ? 'text-blue-300' : 'text-slate-500'
+                      }`}
+                    >
+                      №{cat.taskNumber}
+                    </div>
+                    <div className="text-[11px] font-semibold truncate">{cat.title}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedTaskMeta && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+              <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                {EGE_TASK_ICONS[selectedTaskMeta.taskNumber]}
+                <span>Раздел задания №{selectedTaskMeta.taskNumber}:</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {selectedTaskMeta.subtopics.map((sub) => {
+                  const active = settings.topic.subtopicId === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() =>
+                        update({
+                          topic: {
+                            taskNumber: selectedTaskMeta.taskNumber,
+                            subtopicId: sub.id,
+                          },
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {sub.title}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Flexible Scoring & Timing Panel (Available across ALL modes!) */}
+      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+        <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
+          <Award className="w-4 h-4 text-emerald-600" />
+          <span>Гибкая настройка баллов и времени</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          {/* Points for correct answer */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <Award className="w-3.5 h-3.5" />
+              <span>За верный ответ</span>
+            </label>
+            <div className="flex flex-wrap gap-1">
+              {[1, 5, 10, 20].map((pts) => (
+                <button
+                  key={pts}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ correctPoints: pts })}
+                  className={`px-2 py-1 rounded-md text-xs font-mono font-bold border cursor-pointer ${
+                    settings.correctPoints === pts
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  +{pts}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-500">Своё:</span>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                disabled={disabled}
+                value={settings.correctPoints}
+                onChange={(e) =>
+                  update({
+                    correctPoints: Math.min(100, Math.max(1, Number(e.target.value) || 1)),
+                  })
+                }
+                className="w-16 px-2 py-1 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900"
+              />
+            </div>
+          </div>
+
+          {/* Penalty for wrong answer */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-red-600">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>За ошибку</span>
+            </label>
+            <div className="flex flex-wrap gap-1">
+              {[0, -1, -2, -5].map((pen) => (
+                <button
+                  key={pen}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ wrongPenalty: pen })}
+                  className={`px-2 py-1 rounded-md text-xs font-mono font-bold border cursor-pointer ${
+                    settings.wrongPenalty === pen
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {pen === 0 ? '0' : pen}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-500">Снять:</span>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                step={0.5}
+                disabled={disabled}
+                value={Math.abs(settings.wrongPenalty)}
+                onChange={(e) => {
+                  const v = Math.min(50, Math.max(0, Number(e.target.value) || 0));
+                  update({ wrongPenalty: v === 0 ? 0 : -v });
+                }}
+                className="w-16 px-2 py-1 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900"
+              />
+            </div>
+          </div>
+
+          {/* Penalty for timeout (not answering in time) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-orange-600">
+              <TimerOff className="w-3.5 h-3.5" />
+              <span>Если не успел</span>
+            </label>
+            <div className="flex flex-wrap gap-1">
+              {[0, -1, -2, -5].map((tPen) => (
+                <button
+                  key={tPen}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ timeoutPenalty: tPen })}
+                  className={`px-2 py-1 rounded-md text-xs font-mono font-bold border cursor-pointer ${
+                    settings.timeoutPenalty === tPen
+                      ? 'bg-orange-600 text-white border-orange-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {tPen === 0 ? 'Нет' : tPen}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-500">Штраф:</span>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                step={0.5}
+                disabled={disabled}
+                value={Math.abs(settings.timeoutPenalty)}
+                onChange={(e) => {
+                  const v = Math.min(50, Math.max(0, Number(e.target.value) || 0));
+                  update({ timeoutPenalty: v === 0 ? 0 : -v });
+                }}
+                className="w-16 px-2 py-1 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Flexible Time Control */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+          {/* Rounds count */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <Hash className="w-3.5 h-3.5 text-slate-500" />
+                <span>{settings.mode === 'speed_quiz' ? 'Заданий' : 'Раундов'}</span>
+              </label>
+              <span className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+                {settings.roundsCount}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={3}
+              max={20}
+              disabled={disabled}
+              value={settings.roundsCount}
+              onChange={(e) => update({ roundsCount: Number(e.target.value) })}
+              className="w-full accent-slate-900 cursor-pointer"
+            />
+            <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+              <span>3</span>
+              <span>10</span>
+              <span>20</span>
+            </div>
+          </div>
+
+          {/* Per-question / Per-round seconds */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-violet-700">
+                <Clock className="w-3.5 h-3.5" />
+                <span>На 1 вопрос (сек)</span>
+              </label>
+              <input
+                type="number"
+                min={10}
+                max={300}
+                step={5}
+                disabled={disabled}
+                value={settings.timePerRoundSec}
+                onChange={(e) =>
+                  update({
+                    timePerRoundSec: Math.min(300, Math.max(10, Number(e.target.value) || 30)),
+                  })
+                }
+                className="w-16 px-2 py-0.5 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900 text-right"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {[15, 30, 45, 60, 90, 120, 180].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ timePerRoundSec: s })}
+                  className={`px-2 py-1 rounded-md text-[11px] font-mono font-semibold border cursor-pointer ${
+                    settings.timePerRoundSec === s
+                      ? 'bg-violet-600 text-white border-violet-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {s}с
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Speed Quiz timer style toggle + Total Time */}
+        {settings.mode === 'speed_quiz' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+              <div>
+                <div className="text-xs font-semibold text-slate-800">
+                  Таймер на каждый вопрос
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Автопереключение вопроса по истечении {settings.timePerRoundSec}с
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={settings.perQuestionTimerEnabled}
+                onChange={(e) => update({ perQuestionTimerEnabled: e.target.checked })}
+                className="w-4 h-4 accent-blue-600 cursor-pointer"
+              />
+            </div>
+
+            {!settings.perQuestionTimerEnabled && (
+              <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700">Общее время (сек):</span>
+                <input
+                  type="number"
+                  min={60}
+                  max={1200}
+                  step={30}
+                  disabled={disabled}
+                  value={settings.totalTimeSec}
+                  onChange={(e) =>
+                    update({
+                      totalTimeSec: Math.min(1200, Math.max(60, Number(e.target.value) || 180)),
+                    })
+                  }
+                  className="w-20 px-2 py-1 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900 text-right"
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Mode-Specific Extra Options + Hide Leaderboard Toggle */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+          <div className="flex items-center gap-2.5">
+            <EyeOff className="w-4 h-4 text-slate-600 shrink-0" />
+            <div>
+              <div className="text-xs font-semibold text-slate-800">
+                Скрывать таблицу лидеров в игре
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Показывать только персонажей-животных до финала
+              </div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={settings.hideLiveLeaderboard}
+            onChange={(e) => update({ hideLiveLeaderboard: e.target.checked })}
+            className="w-4 h-4 accent-slate-900 cursor-pointer"
+          />
+        </div>
+
+        {settings.mode === 'sync_blitz' && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+            <span className="text-xs font-medium text-slate-700">
+              Открывать ответ сразу, как все выбрали
+            </span>
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={settings.earlyRevealOnAllAnswered}
+              onChange={(e) => update({ earlyRevealOnAllAnswered: e.target.checked })}
+              className="w-4 h-4 accent-violet-600 cursor-pointer"
+            />
+          </div>
+        )}
+
+        {(settings.mode === 'speed_quiz' || settings.mode === 'sync_blitz') && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+            <span className="text-xs font-medium text-slate-700">
+              Бонус за серию верных (+2 б.)
+            </span>
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={settings.streakBonus}
+              onChange={(e) => update({ streakBonus: e.target.checked })}
+              className="w-4 h-4 accent-blue-600 cursor-pointer"
+            />
+          </div>
+        )}
+
+        {settings.mode === 'open_duel' && (
+          <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Пауза после ошибки (сек):
+            </span>
+            <div className="flex gap-1">
+              {[0, 3, 5].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ cooldownAfterWrongSec: sec })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                    settings.cooldownAfterWrongSec === sec
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {sec === 0 ? 'Нет' : `${sec}с`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {settings.mode === 'draw_guess' && (
+          <>
+            <div className="bg-white rounded-xl border border-slate-200 p-3">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5">
+                <Palette className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Категория рисунков</span>
+              </label>
+              <select
+                disabled={disabled}
+                value={settings.drawCategory}
+                onChange={(e) =>
+                  update({ drawCategory: e.target.value as RoomSettings['drawCategory'] })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-800"
+              >
+                <option value="all">Все термины ЕГЭ</option>
+                <option value="geometry">Геометрия и фигуры</option>
+                <option value="algebra">Алгебра и графики</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+              <span className="text-xs font-medium text-slate-700">
+                Автоподсказка букв по таймеру
+              </span>
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={settings.drawAutoHints}
+                onChange={(e) => update({ drawAutoHints: e.target.checked })}
+                className="w-4 h-4 accent-emerald-600 cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+              <span className="text-xs font-medium text-slate-700">
+                Строгая палитра (3 цвета)
+              </span>
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={settings.drawLimitedPalette}
+                onChange={(e) => update({ drawLimitedPalette: e.target.checked })}
+                className="w-4 h-4 accent-emerald-600 cursor-pointer"
+              />
+            </div>
+          </>
+        )}
+
+        {settings.mode === 'word_guess' && (
+          <>
+            <div className="bg-white rounded-xl border border-slate-200 p-3">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5">
+                <BookMarked className="w-3.5 h-3.5 text-slate-700" />
+                <span>Тематика терминов</span>
+              </label>
+              <select
+                disabled={disabled}
+                value={settings.wordCategory}
+                onChange={(e) =>
+                  update({ wordCategory: e.target.value as RoomSettings['wordCategory'] })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-800"
+              >
+                <option value="all">Все термины ЕГЭ</option>
+                <option value="planimetry">Планиметрия</option>
+                <option value="stereometry">Стереометрия и векторы</option>
+                <option value="algebra">Алгебра и матанализ</option>
+              </select>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <Heart className="w-3.5 h-3.5 text-red-600" />
+                <span>Ошибок на слово:</span>
+              </span>
+              <div className="flex gap-1">
+                {[5, 7, 10].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => update({ wordMaxMistakes: m })}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                      settings.wordMaxMistakes === m
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
+              <span className="text-xs font-semibold text-slate-800">
+                Кто первый угадает слово целиком — завершает раунд
+              </span>
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={settings.wordCompetitiveFirst}
+                onChange={(e) => update({ wordCompetitiveFirst: e.target.checked })}
+                className="w-4 h-4 accent-slate-800 cursor-pointer"
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

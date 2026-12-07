@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle architectural coordinate grid backdrop */
+.bg-math-grid {
+  background-color: #F4F5F7;
+  background-image:
+    linear-gradient(to right, rgba(100, 116, 139, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(100, 116, 139, 0.07) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+/* Lightweight GPU-only character & podium animations */
+@keyframes animalPop {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  40% { transform: translate3d(0, -4px, 0) scale(1.1); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes animalCelebrate {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -6px, 0); }
+}
+
+@keyframes handCheerLeft {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-1px, -7px, 0); }
+}
+
+@keyframes handCheerRight {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(1px, -7px, 0); }
+}
+
+@keyframes podiumFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+
+.animate-animal-pop {
+  animation: animalPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.animate-animal-celebrate {
+  animation: animalCelebrate 1.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-hand-cheer-left {
+  animation: handCheerLeft 1.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-hand-cheer-right {
+  animation: handCheerRight 1.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-podium-float {
+  animation: podiumFloat 2s ease-in-out infinite;
+  will-change: transform;
+}
+
