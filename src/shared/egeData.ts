@@ -2186,7 +2186,22 @@ export function selectEgeQuestions(
   includeTheory = true,
   excludeBaseIds?: Set<string>
 ): EgeQuestion[] {
+  const hasMultiTasks = Array.isArray(filter.enabledTasks);
+  const enabledTaskSet = hasMultiTasks ? new Set(filter.enabledTasks) : null;
+
   let pool = EGE_QUESTIONS.filter((q) => {
+    if (hasMultiTasks && enabledTaskSet) {
+      if (!enabledTaskSet.has(q.taskNumber)) return false;
+      const allowedSubs = filter.enabledSubtopics?.[q.taskNumber];
+      if (Array.isArray(allowedSubs)) {
+        if (allowedSubs.length === 0) return false;
+        if (!allowedSubs.includes('all') && !allowedSubs.includes(q.subtopicId)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     if (filter.taskNumber !== 'all') {
       if (q.taskNumber !== filter.taskNumber) return false;
       if (filter.subtopicId !== 'all' && q.subtopicId !== filter.subtopicId) return false;
@@ -2197,15 +2212,17 @@ export function selectEgeQuestions(
     return true;
   });
 
-  // If user chose a specific task (1..12) AND enabled includeTheory, blend in theory questions (~25%)
-  if (filter.taskNumber !== 'all' && filter.taskNumber !== 0 && includeTheory) {
+  // Only blend extra theory automatically in legacy single-task mode when user did not explicitly configure enabledTasks
+  if (!hasMultiTasks && filter.taskNumber !== 'all' && filter.taskNumber !== 0 && includeTheory) {
     const theoryPool = EGE_QUESTIONS.filter((q) => q.taskNumber === 0);
     const mixedTheoryCount = Math.max(1, Math.round(pool.length * 0.3));
     pool = [...pool, ...shuffleArray(theoryPool).slice(0, mixedTheoryCount)];
   }
 
   if (pool.length === 0) {
-    pool = [...EGE_QUESTIONS];
+    pool = includeTheory
+      ? [...EGE_QUESTIONS]
+      : EGE_QUESTIONS.filter((q) => q.taskNumber !== 0);
   }
 
   // Prioritize questions NOT yet used in this room session so tasks don't repeat

@@ -21,8 +21,10 @@ export type RoomStatus =
 export type AccentColor = 'blue' | 'purple' | 'orange' | 'emerald' | 'red' | 'slate';
 
 export type EgeTopicFilter = {
-  taskNumber: number | 'all'; // 0 (Theory) or 1..12 or 'all'
-  subtopicId: string; // 'all' or specific subtopic id
+  taskNumber: number | 'all'; // 0 (Theory) or 1..12 or 'all' (legacy / single preset)
+  subtopicId: string; // 'all' or specific subtopic id (legacy / single preset)
+  enabledTasks?: number[]; // multi-select task numbers (0..12)
+  enabledSubtopics?: Record<number, string[]>; // multi-select subtopic IDs per taskNumber
 };
 
 export interface RoomSettings {

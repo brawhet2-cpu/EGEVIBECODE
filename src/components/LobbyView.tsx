@@ -14,7 +14,7 @@ import { AnimalId, getAnimalMeta } from '../shared/animals';
 import { RoomPublicState, RoomSettings } from '../shared/types';
 import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
 import { EGE_TASK_CATEGORIES } from '../shared/egeData';
-import { RoomSettingsEditor } from './RoomSettingsEditor';
+import { RoomSettingsEditor, getEffectiveTopicSelection } from './RoomSettingsEditor';
 import { BubbleButton } from './BubbleEffects';
 import { AnimalAvatar } from './AnimalAvatar';
 import { AnimalPicker } from './AnimalPicker';
@@ -47,18 +47,46 @@ export const LobbyView: React.FC<Props> = ({
   const modeMeta = GAME_MODES_META[room.settings.mode];
   const modeToken = ACCENT_TOKENS[modeMeta.accent];
 
-  const topicLabel =
-    room.settings.topic.taskNumber === 'all'
-      ? `Весь профиль ЕГЭ (№1–№12)${room.settings.includeTheory ? ' + теория' : ''}`
-      : (() => {
-          const cat = EGE_TASK_CATEGORIES.find(
-            (c) => c.taskNumber === room.settings.topic.taskNumber
-          );
-          if (!cat) return `Задание №${room.settings.topic.taskNumber}`;
-          const sub = cat.subtopics.find((s) => s.id === room.settings.topic.subtopicId);
-          const prefix = cat.taskNumber === 0 ? 'Теория' : `№${cat.taskNumber}`;
-          return `${prefix} ${cat.title} · ${sub?.title ?? 'Общий'}`;
-        })();
+  const { enabledTasks, enabledSubtopics } = getEffectiveTopicSelection(room.settings);
+  const isQuizMode =
+    room.settings.mode === 'speed_quiz' ||
+    room.settings.mode === 'sync_blitz' ||
+    room.settings.mode === 'open_duel' ||
+    room.settings.mode === 'survival_knockout';
+  const noTopicsSelected = isQuizMode && enabledTasks.length === 0;
+
+  const topicLabel = (() => {
+    if (enabledTasks.length === 0) return 'Не выбрано ни одной темы';
+    if (
+      enabledTasks.length === EGE_TASK_CATEGORIES.length &&
+      Object.keys(enabledSubtopics).length === 0
+    ) {
+      return 'Все задания и теория ЕГЭ (№0–№12)';
+    }
+    if (
+      enabledTasks.length === EGE_TASK_CATEGORIES.length - 1 &&
+      !enabledTasks.includes(0) &&
+      Object.keys(enabledSubtopics).length === 0
+    ) {
+      return 'Весь профиль ЕГЭ (№1–№12)';
+    }
+    return enabledTasks
+      .map((num) => {
+        const cat = EGE_TASK_CATEGORIES.find((c) => c.taskNumber === num);
+        if (!cat) return `№${num}`;
+        const prefix = num === 0 ? 'Теория' : `№${num}`;
+        const subs = enabledSubtopics[num];
+        if (subs && subs.length > 0 && !subs.includes('all')) {
+          const subNames = subs
+            .map((sid) => cat.subtopics.find((s) => s.id === sid)?.title)
+            .filter(Boolean)
+            .join(', ');
+          return `${prefix} ${cat.title} (${subNames})`;
+        }
+        return `${prefix} ${cat.title}`;
+      })
+      .join(' · ');
+  })();
 
   const copyCode = async () => {
     try {
@@ -165,13 +193,16 @@ export const LobbyView: React.FC<Props> = ({
           {isHost && (
             <div className="mt-6 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
               <p className="text-xs text-slate-500">
-                Участники могут выбрать своего персонажа-животное справа перед началом.
+                {noTopicsSelected
+                  ? 'Выберите хотя бы одну тему заданий ЕГЭ выше, чтобы начать игру.'
+                  : 'Участники могут выбрать своего персонажа-животное справа перед началом.'}
               </p>
               <BubbleButton
                 type="button"
-                burstCount={14}
+                burstCount={0}
+                disabled={noTopicsSelected}
                 onClick={onStartGame}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Play className="w-4 h-4" />
                 <span>Начать игру</span>

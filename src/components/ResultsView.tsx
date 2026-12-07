@@ -99,7 +99,10 @@ export const ResultsView: React.FC<Props> = ({
 
     const spotlightDelay = hasThird ? 5400 : hasSecond ? 3200 : 800;
     const winnerDelay = spotlightDelay + 1700;
-    const tableExpandDelay = winnerDelay + 3100;
+    const hasCrowding = [firstGroup, secondGroup, thirdGroup].some(
+      (g) => g && g.players.length > 2
+    );
+    const tableExpandDelay = winnerDelay + (hasCrowding ? 3600 : 3000);
 
     timers.push(
       setTimeout(() => {
@@ -151,85 +154,163 @@ export const ResultsView: React.FC<Props> = ({
   ) => {
     const standing = group.players.slice(0, 2);
     const overflow = group.players.slice(2);
+    const hasOverflow = overflow.length > 0;
     const isPaired = standing.length === 2;
-    const effectiveSize = isPaired && avatarSize === 'xl' ? 'lg' : isPaired && avatarSize === 'lg' ? 'md' : avatarSize;
+    const effectiveSize =
+      hasOverflow || (isPaired && avatarSize === 'xl')
+        ? avatarSize === 'xl'
+          ? 'lg'
+          : 'md'
+        : isPaired && avatarSize === 'lg'
+          ? 'md'
+          : avatarSize;
 
     return (
       <div className="relative flex flex-col items-center w-full">
-        {/* Crowding & fall-off animation for 3rd+ players sharing the same place */}
-        {overflow.map((extraPlayer, idx) => {
-          const dir = idx % 2 === 0 ? 1 : -1;
-          return (
-            <motion.div
-              key={`fall-${extraPlayer.id}`}
-              initial={{ opacity: 0, x: dir * 64, y: -26, scale: 0.9, rotate: 0 }}
-              animate={{
-                opacity: [0, 1, 1, 0.9, 0],
-                x: [dir * 64, dir * 32, dir * 48, dir * 105, dir * 135],
-                y: [-26, 2, -6, 65, 145],
-                scale: [0.9, 0.96, 0.96, 0.85, 0.72],
-                rotate: [0, -dir * 12, dir * 18, dir * 88, dir * 145],
-              }}
-              transition={{
-                delay: 0.55 + idx * 0.25,
-                duration: 1.55,
-                times: [0, 0.22, 0.4, 0.72, 1],
-                ease: 'easeInOut',
-              }}
-              className="pointer-events-none absolute -top-4 z-30 flex flex-col items-center"
-            >
-              <AnimalAvatar animal={extraPlayer.animal} size="sm" mood="idle" />
-              <span className="mt-1 px-1.5 py-0.5 rounded bg-slate-900/90 text-[10px] font-bold text-amber-200 whitespace-nowrap border border-slate-700">
-                {extraPlayer.name}
-              </span>
-            </motion.div>
-          );
-        })}
+        {/* All characters stand together and squeeze first, THEN excess get pushed off */}
+        <div className="relative flex items-end justify-center w-full">
+          {/* Excess (3rd+) characters: initially stand right on the step edge squeezing in, then tumble off after 1.7s */}
+          {overflow.map((extraPlayer, idx) => {
+            const fallsRight = idx % 2 === 0;
+            const dir = fallsRight ? 1 : -1;
+            const crowdX = fallsRight ? 42 + idx * 8 : -(42 + idx * 8);
 
-        {/* Up to 2 characters standing side-by-side */}
-        <div
-          className={`flex items-end justify-center ${
-            isPaired ? 'gap-1.5 sm:gap-2.5' : ''
-          }`}
-        >
-          {standing.map((p) => (
-            <div key={p.id} className="flex flex-col items-center">
-              {isWinnerStep && (
-                <div className="mb-1 text-amber-300 animate-podium-float">
-                  <Crown className="w-6 h-6 sm:w-7 sm:h-7" />
-                </div>
-              )}
-              <div className="relative">
+            return (
+              <motion.div
+                key={`crowd-fall-${extraPlayer.id}`}
+                initial={{ opacity: 1, x: crowdX, y: 0, scale: 0.9, rotate: 0 }}
+                animate={{
+                  opacity: [1, 1, 1, 1, 1, 1, 0],
+                  x: [crowdX, crowdX - dir * 10, crowdX + dir * 4, crowdX - dir * 12, crowdX + dir * 6, dir * 105, dir * 138],
+                  y: [0, -4, 0, -5, 0, 62, 160],
+                  scale: [0.9, 0.9, 0.9, 0.9, 0.92, 0.85, 0.72],
+                  rotate: [0, -dir * 7, dir * 6, -dir * 8, dir * 10, dir * 86, dir * 145],
+                }}
+                transition={{
+                  duration: 2.95,
+                  times: [0, 0.14, 0.28, 0.42, 0.56, 0.76, 1],
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-none absolute bottom-0 z-20 flex flex-col items-center"
+              >
                 {isWinnerStep && (
-                  <div
-                    className="pointer-events-none absolute -inset-3 rounded-3xl"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(251,191,36,0.42) 0%, rgba(251,191,36,0) 72%)',
-                    }}
-                  />
+                  <div className="mb-1 text-amber-300">
+                    <Crown className="w-5 h-5" />
+                  </div>
                 )}
                 <AnimalAvatar
-                  animal={p.animal}
-                  size={effectiveSize}
+                  animal={extraPlayer.animal}
+                  size={effectiveSize === 'lg' ? 'md' : 'sm'}
                   mood="celebrate"
-                  className={isWinnerStep ? 'relative ring-4 ring-amber-300' : ''}
+                  className={isWinnerStep ? 'ring-2 ring-amber-300' : ''}
                 />
-              </div>
-              <div className="mt-2 text-center">
-                <div
-                  className={`font-bold truncate ${
-                    isPaired ? 'text-[11px] sm:text-xs max-w-[78px] sm:max-w-[96px]' : 'text-xs sm:text-sm max-w-[130px]'
-                  } ${isWinnerStep ? 'text-amber-200' : 'text-white'}`}
+                <div className="mt-1.5 text-center">
+                  <div className="text-[10px] sm:text-[11px] font-bold text-amber-200 truncate max-w-[74px]">
+                    {extraPlayer.name}
+                  </div>
+                  <div className="text-[9px] text-slate-400 truncate max-w-[74px]">
+                    {getAnimalMeta(extraPlayer.animal).name}
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
+
+          {/* First 2 characters: squeeze inward together for 1.65s, then settle neatly side-by-side */}
+          <div
+            className={`flex items-end justify-center ${
+              isPaired ? 'gap-1.5 sm:gap-2.5' : ''
+            }`}
+          >
+            {standing.map((p, sIdx) => {
+              const squeezeBase = hasOverflow
+                ? overflow.length > 1
+                  ? sIdx === 0
+                    ? -10
+                    : 10
+                  : sIdx === 0
+                    ? -22
+                    : -10
+                : 0;
+
+              return (
+                <motion.div
+                  key={p.id}
+                  initial={hasOverflow ? { x: squeezeBase } : undefined}
+                  animate={
+                    hasOverflow
+                      ? {
+                          x: [
+                            squeezeBase,
+                            squeezeBase + (sIdx === 0 ? 5 : -6),
+                            squeezeBase - 5,
+                            squeezeBase + (sIdx === 0 ? 6 : 8),
+                            0,
+                            0,
+                          ],
+                          y: [0, -3, 0, -4, 0, 0],
+                          rotate: [
+                            0,
+                            sIdx === 0 ? -5 : 6,
+                            sIdx === 0 ? 5 : -5,
+                            sIdx === 0 ? -4 : 8,
+                            0,
+                            0,
+                          ],
+                        }
+                      : undefined
+                  }
+                  transition={
+                    hasOverflow
+                      ? {
+                          duration: 2.95,
+                          times: [0, 0.16, 0.34, 0.56, 0.74, 1],
+                          ease: 'easeInOut',
+                        }
+                      : undefined
+                  }
+                  className="relative z-10 flex flex-col items-center"
                 >
-                  {p.name}
-                </div>
-                <div className="text-[10px] text-slate-400 truncate max-w-[96px]">
-                  {getAnimalMeta(p.animal).name}
-                </div>
-              </div>
-            </div>
-          ))}
+                  {isWinnerStep && (
+                    <div className="mb-1 text-amber-300 animate-podium-float">
+                      <Crown className="w-6 h-6 sm:w-7 sm:h-7" />
+                    </div>
+                  )}
+                  <div className="relative">
+                    {isWinnerStep && (
+                      <div
+                        className="pointer-events-none absolute -inset-3 rounded-3xl"
+                        style={{
+                          background:
+                            'radial-gradient(circle, rgba(251,191,36,0.42) 0%, rgba(251,191,36,0) 72%)',
+                        }}
+                      />
+                    )}
+                    <AnimalAvatar
+                      animal={p.animal}
+                      size={effectiveSize}
+                      mood="celebrate"
+                      className={isWinnerStep ? 'relative ring-4 ring-amber-300' : ''}
+                    />
+                  </div>
+                  <div className="mt-2 text-center">
+                    <div
+                      className={`font-bold truncate ${
+                        isPaired
+                          ? 'text-[11px] sm:text-xs max-w-[78px] sm:max-w-[96px]'
+                          : 'text-xs sm:text-sm max-w-[130px]'
+                      } ${isWinnerStep ? 'text-amber-200' : 'text-white'}`}
+                    >
+                      {p.name}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate max-w-[96px]">
+                      {getAnimalMeta(p.animal).name}
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
         </div>
 
         <div
@@ -240,9 +321,9 @@ export const ResultsView: React.FC<Props> = ({
           {group.score} б.
         </div>
 
-        {overflow.length > 0 && (
+        {hasOverflow && (
           <div className="mt-0.5 text-[10px] text-amber-300/90 font-medium text-center">
-            +{overflow.length} не помест. на ступени
+            На ступени тесно — поместились двое!
           </div>
         )}
       </div>
@@ -373,6 +454,7 @@ export const ResultsView: React.FC<Props> = ({
           >
             <BubbleButton
               type="button"
+              burstCount={0}
               onClick={onPlayAgain}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors cursor-pointer"
             >

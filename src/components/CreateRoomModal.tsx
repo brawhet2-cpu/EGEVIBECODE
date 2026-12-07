@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { X, PlusCircle, ArrowRight, ArrowLeft, User, Sparkles } from 'lucide-react';
 import { ANIMAL_CHARACTERS, AnimalId } from '../shared/animals';
 import { AccentColor, GameMode, RoomSettings } from '../shared/types';
 import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
-import { DEFAULT_ROOM_SETTINGS, RoomSettingsEditor } from './RoomSettingsEditor';
+import {
+  DEFAULT_ROOM_SETTINGS,
+  RoomSettingsEditor,
+  getEffectiveTopicSelection,
+} from './RoomSettingsEditor';
 import { GAME_MODE_ICONS } from './EgeIcons';
-import { BubbleButton } from './BubbleEffects';
 import { AnimalPicker } from './AnimalPicker';
 
 interface Props {
@@ -33,18 +36,6 @@ const MODE_ORDER: GameMode[] = [
   'word_guess',
 ];
 
-// Split starting offsets from a single central button
-const SPLIT_ORIGINS = [
-  { x: 160, y: 100 },
-  { x: 60, y: 110 },
-  { x: -60, y: 110 },
-  { x: -160, y: 100 },
-  { x: 160, y: -80 },
-  { x: 60, y: -90 },
-  { x: -60, y: -90 },
-  { x: -160, y: -80 },
-];
-
 export const CreateRoomModal: React.FC<Props> = ({
   initialSettings,
   skipModePicker = false,
@@ -52,12 +43,8 @@ export const CreateRoomModal: React.FC<Props> = ({
   onCreate,
   connecting,
 }) => {
-  // Phases: 'splitting' -> 'bubbles' (settled rectangular cards) -> 'popping' -> 'configure'
-  const [phase, setPhase] = useState<'splitting' | 'bubbles' | 'popping' | 'configure'>(
-    skipModePicker ? 'configure' : 'splitting'
-  );
-  const [pickedMode, setPickedMode] = useState<GameMode | null>(
-    skipModePicker ? (initialSettings?.mode ?? 'sync_blitz') : null
+  const [phase, setPhase] = useState<'pick_mode' | 'configure'>(
+    skipModePicker ? 'configure' : 'pick_mode'
   );
   const [playerName, setPlayerName] = useState('Капитан');
   const [playerAnimal, setPlayerAnimal] = useState<AnimalId>('fox');
@@ -65,13 +52,6 @@ export const CreateRoomModal: React.FC<Props> = ({
     ...DEFAULT_ROOM_SETTINGS,
     ...initialSettings,
   });
-
-  useEffect(() => {
-    if (phase === 'splitting') {
-      const t = setTimeout(() => setPhase('bubbles'), 260);
-      return () => clearTimeout(t);
-    }
-  }, [phase]);
 
   const applyModeDefaults = (mode: GameMode) => {
     const patch: Partial<RoomSettings> = { mode };
@@ -125,18 +105,22 @@ export const CreateRoomModal: React.FC<Props> = ({
     setSettings((prev) => ({ ...prev, ...patch }));
   };
 
-  const handleBubbleClick = (mode: GameMode) => {
-    if (phase !== 'bubbles') return;
-    setPickedMode(mode);
+  const handleModeCardClick = (mode: GameMode) => {
     applyModeDefaults(mode);
-    setPhase('popping');
-    setTimeout(() => {
-      setPhase('configure');
-    }, 320);
+    setPhase('configure');
   };
+
+  const isQuizMode =
+    settings.mode === 'speed_quiz' ||
+    settings.mode === 'sync_blitz' ||
+    settings.mode === 'open_duel' ||
+    settings.mode === 'survival_knockout';
+  const { enabledTasks } = getEffectiveTopicSelection(settings);
+  const noTopicsSelected = isQuizMode && enabledTasks.length === 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (noTopicsSelected) return;
     const animalMeta = ANIMAL_CHARACTERS.find((a) => a.id === playerAnimal);
     const color = animalMeta?.defaultColor ?? 'blue';
     onCreate(playerName.trim() || 'Участник', color, playerAnimal, settings);
@@ -150,23 +134,28 @@ export const CreateRoomModal: React.FC<Props> = ({
       transition={{ duration: 0.16 }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 overflow-y-auto"
     >
-      {/* PHASE 1–3: GPU-composited split from button into crisp rectangular mode windows */}
-      {(phase === 'splitting' || phase === 'bubbles' || phase === 'popping') && (
-        <div className="relative w-full max-w-6xl py-6 flex flex-col items-center">
+      {/* Clean Crisp Rectangular Mode Grid Expansion (No Balls/Bubbles) */}
+      {phase === 'pick_mode' && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="relative w-full max-w-6xl py-6 flex flex-col items-center"
+        >
           <div className="w-full flex items-center justify-between mb-6 px-2">
             <div className="text-white">
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold">
                 Выберите режим игры
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                Нажмите на нужный режим — остальные лопнут, а карточка раскроется в настройки комнаты
+                Нажмите на карточку режима, чтобы настроить темы и параметры комнаты
               </p>
             </div>
 
             <button
               type="button"
               onClick={onClose}
-              className="p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
+              className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
               aria-label="Закрыть"
             >
               <X className="w-5 h-5" />
@@ -177,110 +166,47 @@ export const CreateRoomModal: React.FC<Props> = ({
             {MODE_ORDER.map((modeKey, idx) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];
-              const isChosen = pickedMode === modeKey;
-              const isPoppingOther = phase === 'popping' && !isChosen;
-              const isExpandingChosen = phase === 'popping' && isChosen;
 
               return (
-                <div key={modeKey} className="relative flex items-center justify-center w-full max-w-[320px]">
-                  {/* Lightweight pop droplet particles when one of the 4 other windows bursts */}
-                  {isPoppingOther &&
-                    Array.from({ length: 5 }).map((_, pIdx) => {
-                      const ang = (Math.PI * 2 * pIdx) / 5;
-                      return (
-                        <motion.span
-                          key={`drop-${pIdx}`}
-                          initial={{ x: 0, y: 0, scale: 0.6, opacity: 1 }}
-                          animate={{
-                            x: Math.cos(ang) * 75,
-                            y: Math.sin(ang) * 75,
-                            scale: 0,
-                            opacity: 0,
-                          }}
-                          transition={{ duration: 0.3, ease: 'easeOut' }}
-                          className="pointer-events-none absolute w-3.5 h-3.5 rounded-full z-20"
-                          style={{ backgroundColor: token.dot }}
-                        />
-                      );
-                    })}
-
-                  <motion.button
-                    type="button"
-                    onClick={() => handleBubbleClick(modeKey)}
-                    initial={{
-                      x: SPLIT_ORIGINS[idx].x,
-                      y: SPLIT_ORIGINS[idx].y,
-                      scale: 0.25,
-                      opacity: 0.2,
-                    }}
-                    animate={
-                      isPoppingOther
-                        ? {
-                            x: 0,
-                            y: 0,
-                            scale: 0,
-                            opacity: 0,
-                            transition: { duration: 0.26, ease: 'easeIn' },
-                          }
-                        : isExpandingChosen
-                          ? {
-                              x: 0,
-                              y: 0,
-                              scale: 1.12,
-                              opacity: 0.9,
-                              transition: { duration: 0.28, ease: 'easeOut' },
-                            }
-                          : phase === 'splitting'
-                            ? {
-                                x: SPLIT_ORIGINS[idx].x * 0.25,
-                                y: SPLIT_ORIGINS[idx].y * 0.25,
-                                scale: 0.65,
-                                opacity: 0.85,
-                                transition: { duration: 0.24, ease: 'easeOut' },
-                              }
-                            : {
-                                x: 0,
-                                y: 0,
-                                scale: 1,
-                                opacity: 1,
-                                transition: {
-                                  type: 'spring',
-                                  stiffness: 340,
-                                  damping: 26,
-                                },
-                              }
-                    }
-                    className={`w-full h-full min-h-[205px] p-6 bg-white border-2 shadow-xl flex flex-col items-start justify-start text-left cursor-pointer relative overflow-hidden transition-[border-radius,transform] duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
-                      phase === 'splitting' || isPoppingOther ? 'rounded-[44px]' : 'rounded-2xl'
-                    }`}
-                    style={{ borderColor: token.dot }}
+                <motion.button
+                  key={modeKey}
+                  type="button"
+                  onClick={() => handleModeCardClick(modeKey)}
+                  initial={{ opacity: 0, scale: 0.9, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={{
+                    duration: 0.22,
+                    delay: idx * 0.025,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  className="w-full h-full min-h-[195px] p-6 rounded-2xl bg-white border-2 shadow-xl flex flex-col items-start justify-start text-left cursor-pointer relative overflow-hidden transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-2xl active:scale-[0.98]"
+                  style={{ borderColor: token.dot }}
+                >
+                  <div
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center mb-3.5 ${token.bg} text-white shadow-sm shrink-0`}
                   >
-                    <div
-                      className={`w-11 h-11 rounded-xl flex items-center justify-center mb-3.5 ${token.bg} text-white shadow-sm shrink-0`}
-                    >
-                      {GAME_MODE_ICONS[modeKey]}
-                    </div>
-                    <h3 className="font-display text-lg font-extrabold text-slate-900">
-                      {meta.title}
-                    </h3>
-                    <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                      {meta.description}
-                    </p>
-                  </motion.button>
-                </div>
+                    {GAME_MODE_ICONS[modeKey]}
+                  </div>
+                  <h3 className="font-display text-lg font-extrabold text-slate-900">
+                    {meta.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                    {meta.description}
+                  </p>
+                </motion.button>
               );
             })}
           </div>
-        </div>
+        </motion.div>
       )}
 
-      {/* PHASE 4: Expanded Rounded Rectangle with Unified Mode + Room Settings */}
+      {/* Expanded Rounded Rectangle with Unified Mode + Room Settings */}
       {phase === 'configure' && (
         <motion.div
-          initial={{ scale: 0.92, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.95, opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          initial={{ scale: 0.94, opacity: 0, y: 10 }}
+          animate={{ scale: 1, opacity: 1, y: 0 }}
+          exit={{ scale: 0.96, opacity: 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           className="w-full max-w-3xl rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         >
           {/* Header */}
@@ -288,7 +214,7 @@ export const CreateRoomModal: React.FC<Props> = ({
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setPhase('bubbles')}
+                onClick={() => setPhase('pick_mode')}
                 className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 active:scale-90 text-slate-700 transition-all cursor-pointer mr-1"
                 title="Вернуться к выбору режима"
               >
@@ -344,21 +270,21 @@ export const CreateRoomModal: React.FC<Props> = ({
             <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setPhase('bubbles')}
+                onClick={() => setPhase('pick_mode')}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Другой режим</span>
               </button>
 
-              <BubbleButton
+              <button
                 type="submit"
-                disabled={connecting}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                disabled={connecting || noTopicsSelected}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold transition-all cursor-pointer"
               >
                 <span>{connecting ? 'Создание...' : 'Создать комнату'}</span>
                 <ArrowRight className="w-4 h-4" />
-              </BubbleButton>
+              </button>
             </div>
           </form>
         </motion.div>

@@ -141,6 +141,28 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
         ? Math.floor(raw.topic.taskNumber)
         : 'all';
 
+  const rawEnabledTasks = Array.isArray(raw?.topic?.enabledTasks)
+    ? Array.from(
+        new Set(
+          (raw.topic.enabledTasks as unknown[])
+            .filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 12)
+        )
+      )
+    : undefined;
+
+  let sanitizedEnabledSubtopics: Record<number, string[]> | undefined;
+  if (raw?.topic?.enabledSubtopics && typeof raw.topic.enabledSubtopics === 'object') {
+    sanitizedEnabledSubtopics = {};
+    for (const [key, val] of Object.entries(raw.topic.enabledSubtopics as Record<string, unknown>)) {
+      const tNum = Number(key);
+      if (Number.isInteger(tNum) && tNum >= 0 && tNum <= 12 && Array.isArray(val)) {
+        sanitizedEnabledSubtopics[tNum] = val
+          .filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= 32)
+          .slice(0, 16);
+      }
+    }
+  }
+
   const subtopicId =
     typeof raw?.topic?.subtopicId === 'string' && raw.topic.subtopicId.length <= 32
       ? raw.topic.subtopicId
@@ -164,8 +186,18 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
 
   return {
     mode,
-    topic: { taskNumber, subtopicId },
-    includeTheory: typeof raw?.includeTheory === 'boolean' ? raw.includeTheory : true,
+    topic: {
+      taskNumber,
+      subtopicId,
+      ...(rawEnabledTasks !== undefined ? { enabledTasks: rawEnabledTasks } : {}),
+      ...(sanitizedEnabledSubtopics !== undefined ? { enabledSubtopics: sanitizedEnabledSubtopics } : {}),
+    },
+    includeTheory:
+      rawEnabledTasks !== undefined
+        ? rawEnabledTasks.includes(0)
+        : typeof raw?.includeTheory === 'boolean'
+          ? raw.includeTheory
+          : true,
     roundsCount: clamp(raw?.roundsCount, 3, 25, 8),
     timePerRoundSec: clamp(
       raw?.timePerRoundSec,

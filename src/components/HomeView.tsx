@@ -60,13 +60,13 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
           </nav>
 
           <div className="shrink-0">
-            <BubbleButton
+            <button
               type="button"
               onClick={() => onOpenCreate()}
-              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               Создать комнату
-            </BubbleButton>
+            </button>
           </div>
         </div>
       </header>
@@ -93,31 +93,25 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
               Выбирайте любые темы экзамена и теорию, запускайте комнаты по коду доступа и соревнуйтесь в 8 режимах.
             </p>
 
-            {/* Two Prominent Primary Buttons with Bubble Burst + Morph */}
+            {/* Two Prominent Primary Buttons */}
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4 max-w-lg mx-auto">
-              <BubbleButton
+              <button
                 type="button"
-                burstCount={8}
-                onClick={() => {
-                  setTimeout(() => onOpenCreate(), 90);
-                }}
-                className="w-full sm:flex-1 inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-base font-bold transition-colors cursor-pointer shadow-sm whitespace-nowrap"
+                onClick={() => onOpenCreate()}
+                className="w-full sm:flex-1 inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-base font-bold transition-all cursor-pointer shadow-sm whitespace-nowrap"
               >
                 <PlusCircle className="w-5 h-5" />
                 <span>Создать комнату</span>
-              </BubbleButton>
+              </button>
 
-              <BubbleButton
+              <button
                 type="button"
-                burstCount={6}
-                onClick={() => {
-                  setTimeout(() => onOpenJoin(), 90);
-                }}
-                className="w-full sm:flex-1 inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-base font-bold transition-colors cursor-pointer shadow-sm whitespace-nowrap"
+                onClick={() => onOpenJoin()}
+                className="w-full sm:flex-1 inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-violet-600 hover:bg-violet-700 active:scale-[0.98] text-white text-base font-bold transition-all cursor-pointer shadow-sm whitespace-nowrap"
               >
                 <LogIn className="w-5 h-5" />
                 <span>Войти в комнату</span>
-              </BubbleButton>
+              </button>
             </div>
 
             {/* Compact Icon Feature Strip */}
@@ -278,9 +272,13 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                           onOpenCreate(
                             {
                               mode: 'sync_blitz',
+                              includeTheory: activeTask.taskNumber === 0,
                               topic: {
                                 taskNumber: activeTask.taskNumber,
                                 subtopicId: sub.id,
+                                enabledTasks: [activeTask.taskNumber],
+                                enabledSubtopics:
+                                  sub.id === 'all' ? {} : { [activeTask.taskNumber]: [sub.id] },
                               },
                             },
                             true

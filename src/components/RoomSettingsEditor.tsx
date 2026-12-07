@@ -12,8 +12,9 @@ import {
   Award,
   TimerOff,
   EyeOff,
+  ChevronDown,
 } from 'lucide-react';
-import { EGE_TASK_CATEGORIES } from '../shared/egeData';
+import { EGE_QUESTIONS, EGE_TASK_CATEGORIES } from '../shared/egeData';
 import { GameMode, RoomSettings } from '../shared/types';
 import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
 import { EGE_TASK_ICONS, GAME_MODE_ICONS } from './EgeIcons';
@@ -25,9 +26,17 @@ interface Props {
   hideModeGrid?: boolean;
 }
 
+const ALL_TASKS_WITH_THEORY = EGE_TASK_CATEGORIES.map((c) => c.taskNumber);
+const ALL_PRACTICE_TASKS = ALL_TASKS_WITH_THEORY.filter((n) => n !== 0);
+
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   mode: 'sync_blitz',
-  topic: { taskNumber: 'all', subtopicId: 'all' },
+  topic: {
+    taskNumber: 'all',
+    subtopicId: 'all',
+    enabledTasks: ALL_TASKS_WITH_THEORY,
+    enabledSubtopics: {},
+  },
   includeTheory: true,
   roundsCount: 8,
   timePerRoundSec: 60,
@@ -50,26 +59,141 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   wordCompetitiveFirst: true,
 };
 
+export function getEffectiveTopicSelection(settings: RoomSettings): {
+  enabledTasks: number[];
+  enabledSubtopics: Record<number, string[]>;
+} {
+  if (Array.isArray(settings.topic.enabledTasks)) {
+    return {
+      enabledTasks: settings.topic.enabledTasks,
+      enabledSubtopics: settings.topic.enabledSubtopics ?? {},
+    };
+  }
+  if (settings.topic.taskNumber === 'all') {
+    return {
+      enabledTasks: settings.includeTheory ? ALL_TASKS_WITH_THEORY : ALL_PRACTICE_TASKS,
+      enabledSubtopics: {},
+    };
+  }
+  const t = settings.topic.taskNumber;
+  const subs =
+    settings.topic.subtopicId && settings.topic.subtopicId !== 'all'
+      ? { [t]: [settings.topic.subtopicId] }
+      : {};
+  return {
+    enabledTasks: [t],
+    enabledSubtopics: subs,
+  };
+}
+
 export const RoomSettingsEditor: React.FC<Props> = ({
   settings,
   onChange,
   disabled = false,
   hideModeGrid = false,
 }) => {
+  const [focusedTaskNum, setFocusedTaskNum] = React.useState<number | null>(1);
+
   const isQuizMode =
     settings.mode === 'speed_quiz' ||
     settings.mode === 'sync_blitz' ||
     settings.mode === 'open_duel' ||
     settings.mode === 'survival_knockout';
 
-  const selectedTaskMeta =
-    settings.topic.taskNumber === 'all'
-      ? null
-      : EGE_TASK_CATEGORIES.find((t) => t.taskNumber === settings.topic.taskNumber) || null;
+  const { enabledTasks, enabledSubtopics } = getEffectiveTopicSelection(settings);
+  const enabledTaskSet = new Set(enabledTasks);
 
   const update = (patch: Partial<RoomSettings>) => {
     onChange({ ...settings, ...patch });
   };
+
+  const applyTopicSelection = (nextTasks: number[], nextSubs: Record<number, string[]>) => {
+    const sorted = Array.from(new Set(nextTasks)).sort((a, b) => a - b);
+    update({
+      includeTheory: sorted.includes(0),
+      topic: {
+        taskNumber: sorted.length === 1 ? sorted[0] : 'all',
+        subtopicId:
+          sorted.length === 1 && nextSubs[sorted[0]]?.length === 1
+            ? nextSubs[sorted[0]][0]
+            : 'all',
+        enabledTasks: sorted,
+        enabledSubtopics: nextSubs,
+      },
+    });
+  };
+
+  const toggleTask = (taskNumber: number) => {
+    if (disabled) return;
+    if (enabledTaskSet.has(taskNumber)) {
+      const next = enabledTasks.filter((n) => n !== taskNumber);
+      applyTopicSelection(next, enabledSubtopics);
+    } else {
+      const next = [...enabledTasks, taskNumber];
+      const nextSubs = { ...enabledSubtopics };
+      // If re-enabling a task that had 0 subtopics selected, restore all subtopics
+      if (Array.isArray(nextSubs[taskNumber]) && nextSubs[taskNumber].length === 0) {
+        delete nextSubs[taskNumber];
+      }
+      applyTopicSelection(next, nextSubs);
+      const cat = EGE_TASK_CATEGORIES.find((c) => c.taskNumber === taskNumber);
+      if (cat && cat.subtopics.filter((s) => s.id !== 'all').length > 1) {
+        setFocusedTaskNum(taskNumber);
+      }
+    }
+  };
+
+  const toggleSubtopic = (taskNumber: number, subId: string) => {
+    if (disabled) return;
+    const cat = EGE_TASK_CATEGORIES.find((c) => c.taskNumber === taskNumber);
+    if (!cat) return;
+    const leafIds = cat.subtopics.filter((s) => s.id !== 'all').map((s) => s.id);
+    const currentList = enabledTaskSet.has(taskNumber)
+      ? enabledSubtopics[taskNumber] ?? leafIds
+      : [];
+    const currentSet = new Set(currentList.includes('all') ? leafIds : currentList);
+
+    if (currentSet.has(subId)) {
+      currentSet.delete(subId);
+    } else {
+      currentSet.add(subId);
+    }
+
+    const nextSubs = { ...enabledSubtopics };
+    const updatedArr = leafIds.filter((id) => currentSet.has(id));
+
+    if (updatedArr.length === 0) {
+      delete nextSubs[taskNumber];
+      applyTopicSelection(
+        enabledTasks.filter((n) => n !== taskNumber),
+        nextSubs
+      );
+    } else {
+      if (updatedArr.length === leafIds.length) {
+        delete nextSubs[taskNumber];
+      } else {
+        nextSubs[taskNumber] = updatedArr;
+      }
+      const nextTasks = enabledTaskSet.has(taskNumber)
+        ? enabledTasks
+        : [...enabledTasks, taskNumber];
+      applyTopicSelection(nextTasks, nextSubs);
+    }
+  };
+
+  const matchingQuestionCount = EGE_QUESTIONS.filter((q) => {
+    if (!enabledTaskSet.has(q.taskNumber)) return false;
+    const allowed = enabledSubtopics[q.taskNumber];
+    if (Array.isArray(allowed)) {
+      return allowed.includes('all') || allowed.includes(q.subtopicId);
+    }
+    return true;
+  }).length;
+
+  const focusedTaskMeta =
+    focusedTaskNum !== null
+      ? EGE_TASK_CATEGORIES.find((c) => c.taskNumber === focusedTaskNum) ?? null
+      : null;
 
   const handleModeSelect = (mode: GameMode) => {
     const patch: Partial<RoomSettings> = { mode };
@@ -195,116 +319,227 @@ export const RoomSettingsEditor: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* EGE Task & Subtopic Selection */}
+      {/* Free Multi-Select EGE Task & Subtopic Toggles */}
       {isQuizMode && (
         <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <SlidersHorizontal className="w-4 h-4 text-slate-500" />
-            <span>Тема заданий ЕГЭ</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <SlidersHorizontal className="w-4 h-4 text-slate-500" />
+              <span>Темы и задания ЕГЭ</span>
+            </div>
+            <span className="text-xs font-mono font-semibold text-slate-600 tabular-nums">
+              Включено: {enabledTasks.length} из {EGE_TASK_CATEGORIES.length} · {matchingQuestionCount} задач
+            </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {/* Quick Presets */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={disabled}
-              onClick={() => update({ topic: { taskNumber: 'all', subtopicId: 'all' } })}
-              className={`col-span-2 sm:col-span-2 px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold transition-all duration-150 active:scale-[0.99] cursor-pointer flex items-center gap-2.5 ${
-                settings.topic.taskNumber === 'all'
+              onClick={() => applyTopicSelection(ALL_TASKS_WITH_THEORY, {})}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                enabledTasks.length === ALL_TASKS_WITH_THEORY.length &&
+                Object.keys(enabledSubtopics).length === 0
                   ? 'bg-blue-600 text-white border-blue-600'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Весь профиль ЕГЭ (№1–№12)</span>
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Включить все</span>
             </button>
 
-            <label className="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2 cursor-pointer">
-              <span className="text-[11px] font-semibold text-slate-800 leading-tight">
-                Включать теорию и формулы
-              </span>
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={settings.includeTheory}
-                onChange={(e) => update({ includeTheory: e.target.checked })}
-                className="w-4 h-4 accent-blue-600 cursor-pointer shrink-0"
-              />
-            </label>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => applyTopicSelection(ALL_PRACTICE_TASKS, {})}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                enabledTasks.length === ALL_PRACTICE_TASKS.length &&
+                !enabledTaskSet.has(0) &&
+                Object.keys(enabledSubtopics).length === 0
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Только №1–№12
+            </button>
 
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => applyTopicSelection([], {})}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Выключить все
+            </button>
+          </div>
+
+          {/* Toggleable Task Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {EGE_TASK_CATEGORIES.map((cat) => {
-              const active = settings.topic.taskNumber === cat.taskNumber;
+              const isOn = enabledTaskSet.has(cat.taskNumber);
               const token = ACCENT_TOKENS[cat.accent];
+              const leafSubs = cat.subtopics.filter((s) => s.id !== 'all');
+              const hasMultiSubs = leafSubs.length > 1;
+              const activeSubCount = !isOn
+                ? 0
+                : enabledSubtopics[cat.taskNumber]
+                  ? enabledSubtopics[cat.taskNumber].length
+                  : leafSubs.length;
+              const isFocused = focusedTaskNum === cat.taskNumber;
+
               return (
-                <button
+                <div
                   key={cat.taskNumber}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() =>
-                    update({ topic: { taskNumber: cat.taskNumber, subtopicId: 'all' } })
-                  }
-                  className={`p-2.5 rounded-xl border text-left transition-all duration-150 active:scale-[0.97] cursor-pointer flex items-center gap-2 ${
-                    active
+                  className={`rounded-xl border transition-all duration-150 flex items-center justify-between gap-2 p-2.5 ${
+                    isOn
                       ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  <span
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                      active ? 'bg-white/15 text-white' : `${token.bgSoft} ${token.text}`
-                    }`}
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => toggleTask(cat.taskNumber)}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
                   >
-                    {EGE_TASK_ICONS[cat.taskNumber]}
-                  </span>
-                  <div className="min-w-0">
-                    <div
-                      className={`font-mono text-[10px] font-bold ${
-                        active ? 'text-blue-300' : 'text-slate-500'
+                    <span
+                      className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-colors ${
+                        isOn
+                          ? 'bg-blue-500 border-blue-400 text-white'
+                          : 'bg-slate-100 border-slate-300 text-transparent'
                       }`}
                     >
-                      {cat.taskNumber === 0 ? 'Теория' : `№${cat.taskNumber}`}
+                      <Check className="w-3.5 h-3.5" />
+                    </span>
+
+                    <span
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        isOn ? 'bg-white/15 text-white' : `${token.bgSoft} ${token.text}`
+                      }`}
+                    >
+                      {EGE_TASK_ICONS[cat.taskNumber]}
+                    </span>
+
+                    <div className="min-w-0">
+                      <div
+                        className={`font-mono text-[10px] font-bold ${
+                          isOn ? 'text-blue-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {cat.taskNumber === 0 ? 'Теория' : `№${cat.taskNumber}`}
+                      </div>
+                      <div className="text-[11px] font-semibold truncate">{cat.title}</div>
                     </div>
-                    <div className="text-[11px] font-semibold truncate">{cat.title}</div>
-                  </div>
-                </button>
+                  </button>
+
+                  {hasMultiSubs && (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() =>
+                        setFocusedTaskNum(isFocused ? null : cat.taskNumber)
+                      }
+                      title="Выбрать подтемы"
+                      className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                        isFocused
+                          ? 'bg-blue-600 text-white'
+                          : isOn
+                            ? 'bg-white/15 hover:bg-white/25 text-slate-200'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span>
+                        {activeSubCount}/{leafSubs.length}
+                      </span>
+                      <ChevronDown
+                        className={`w-3 h-3 transition-transform ${
+                          isFocused ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
 
-          {selectedTaskMeta && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-              <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                {EGE_TASK_ICONS[selectedTaskMeta.taskNumber]}
-                <span>Раздел задания №{selectedTaskMeta.taskNumber}:</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {selectedTaskMeta.subtopics.map((sub) => {
-                  const active = settings.topic.subtopicId === sub.id;
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() =>
-                        update({
-                          topic: {
-                            taskNumber: selectedTaskMeta.taskNumber,
-                            subtopicId: sub.id,
-                          },
-                        })
-                      }
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {sub.title}
-                    </button>
-                  );
-                })}
-              </div>
+          {enabledTasks.length === 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Включите хотя бы одно задание или подтему для игры.</span>
             </div>
           )}
+
+          {/* Subtopic Multi-Toggle Drawer for Focused Task */}
+          {focusedTaskMeta &&
+            focusedTaskMeta.subtopics.filter((s) => s.id !== 'all').length > 1 && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                    {EGE_TASK_ICONS[focusedTaskMeta.taskNumber]}
+                    <span>
+                      Подтемы ({focusedTaskMeta.taskNumber === 0 ? 'Теория' : `№${focusedTaskMeta.taskNumber}`}{' '}
+                      {focusedTaskMeta.title}):
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      const nextSubs = { ...enabledSubtopics };
+                      delete nextSubs[focusedTaskMeta.taskNumber];
+                      const nextTasks = enabledTaskSet.has(focusedTaskMeta.taskNumber)
+                        ? enabledTasks
+                        : [...enabledTasks, focusedTaskMeta.taskNumber];
+                      applyTopicSelection(nextTasks, nextSubs);
+                    }}
+                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                  >
+                    Включить все подтемы
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {focusedTaskMeta.subtopics
+                    .filter((s) => s.id !== 'all')
+                    .map((sub) => {
+                      const taskIsOn = enabledTaskSet.has(focusedTaskMeta.taskNumber);
+                      const customList = enabledSubtopics[focusedTaskMeta.taskNumber];
+                      const subIsOn =
+                        taskIsOn &&
+                        (!Array.isArray(customList) ||
+                          customList.includes('all') ||
+                          customList.includes(sub.id));
+
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => toggleSubtopic(focusedTaskMeta.taskNumber, sub.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            subIsOn
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span
+                            className={`w-4 h-4 rounded flex items-center justify-center border ${
+                              subIsOn
+                                ? 'bg-blue-500 border-blue-400 text-white'
+                                : 'bg-slate-100 border-slate-300 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                          </span>
+                          <span>{sub.title}</span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
         </div>
       )}
 
