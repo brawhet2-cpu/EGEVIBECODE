@@ -15,7 +15,7 @@ const SIZE_MAP = {
   xl: 'w-26 h-26',
 };
 
-export const AnimalAvatar: React.FC<Props> = ({
+export const AnimalAvatar: React.FC<Props> = React.memo(({
   animal,
   size = 'md',
   mood = 'idle',
@@ -350,4 +350,4 @@ export const AnimalAvatar: React.FC<Props> = ({
       </svg>
     </div>
   );
-};
+});

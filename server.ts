@@ -295,7 +295,9 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
   let speedQuestions: RoomPublicState['speedQuestions'] = [];
   let trueFalseStatement: RoomPublicState['trueFalseStatement'] = null;
 
-  if (room.status !== 'lobby') {
+  const isHiddenBeforeStart = room.status === 'lobby' || room.status === 'countdown';
+
+  if (!isHiddenBeforeStart) {
     if (mode === 'speed_quiz') {
       speedQuestions = room.questions.map(sanitizeQuestionForClient);
     } else if (
@@ -323,7 +325,7 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
   let drawHintText: string | null = null;
   let drawChoices: DrawPromptItem[] | null = null;
 
-  if ((mode === 'draw_guess' || mode === 'draw_custom') && room.status !== 'lobby') {
+  if ((mode === 'draw_guess' || mode === 'draw_custom') && !isHiddenBeforeStart) {
     if (room.status === 'draw_choosing' && mode === 'draw_guess' && viewerId === room.drawerId) {
       drawChoices = room.drawChoiceOptions;
     }
@@ -351,7 +353,7 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
   }
 
   let wordItemPublic: RoomPublicState['wordItem'] = null;
-  if (mode === 'word_guess' && room.status !== 'lobby') {
+  if (mode === 'word_guess' && !isHiddenBeforeStart) {
     const w = room.wordItems[room.currentRound];
     if (w) {
       const viewer = room.players.get(viewerId);
@@ -581,6 +583,26 @@ function startMatch(room: InternalRoom) {
     room.wordItems = items.slice(0, room.settings.roundsCount);
     room.totalRounds = room.wordItems.length;
   }
+
+  room.status = 'countdown';
+  room.roundStartedAt = now;
+  room.roundEndsAt = now + 5000;
+  room.pauseRemainingMs = 0;
+
+  addSystemMessage(room, 'Приготовьтесь! Задания начнутся через 5 секунд…');
+  broadcastRoomState(room);
+
+  room.roundTimer = setTimeout(() => {
+    activateMatchAfterCountdown(room);
+  }, 5000);
+}
+
+function activateMatchAfterCountdown(room: InternalRoom) {
+  clearRoomTimers(room);
+  if (room.status !== 'countdown') return;
+
+  const now = Date.now();
+  const mode = room.settings.mode;
 
   if (mode === 'speed_quiz') {
     room.status = 'playing';
@@ -1236,7 +1258,9 @@ async function startServer() {
       }
 
       if (event === 'game:next' && isHost) {
-        if (room.settings.mode === 'speed_quiz') {
+        if (room.status === 'countdown') {
+          activateMatchAfterCountdown(room);
+        } else if (room.settings.mode === 'speed_quiz') {
           finishMatch(room);
         } else if (room.status === 'draw_choosing') {
           if (room.settings.mode === 'draw_guess' && room.drawChoiceOptions.length > 0) {

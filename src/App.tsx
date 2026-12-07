@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence } from 'motion/react';
+import { useCallback, useEffect, useState } from 'react';
 import { Volume2, VolumeX, LogOut } from 'lucide-react';
 import { RoomSettings } from './shared/types';
 import { useRoomSocket } from './hooks/useRoomSocket';
@@ -10,6 +9,7 @@ import { HostControlsBar } from './components/HostControlsBar';
 import { LeaderboardPanel } from './components/LeaderboardPanel';
 import { CharacterRosterPanel } from './components/CharacterRosterPanel';
 import { LobbyView } from './components/LobbyView';
+import { CountdownView } from './components/CountdownView';
 import { ResultsView } from './components/ResultsView';
 import { SpeedQuizView } from './components/modes/SpeedQuizView';
 import { SyncBlitzView } from './components/modes/SyncBlitzView';
@@ -19,7 +19,7 @@ import { WordGuessView } from './components/modes/WordGuessView';
 import { SurvivalView } from './components/modes/SurvivalView';
 import { TrueFalseView } from './components/modes/TrueFalseView';
 import { soundEngine } from './utils/sound';
-import { GAME_MODES_META } from './utils/theme';
+import { ACCENT_TOKENS, GAME_MODES_META } from './utils/theme';
 
 export default function App() {
   const {
@@ -64,10 +64,20 @@ export default function App() {
     }
   }, [room]);
 
-  const toggleMute = () => {
-    soundEngine.muted = !muted;
-    setMuted(!muted);
-  };
+  const toggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      soundEngine.muted = next;
+      return next;
+    });
+  }, []);
+
+  const handlePause = useCallback(() => send('game:pause'), [send]);
+  const handleResume = useCallback(() => send('game:resume'), [send]);
+  const handleNext = useCallback(() => send('game:next'), [send]);
+  const handleEnd = useCallback(() => send('game:end'), [send]);
+  const handleRestart = useCallback(() => send('game:restart'), [send]);
+  const handleStartGame = useCallback(() => send('game:start'), [send]);
 
   if (!room) {
     return (
@@ -83,32 +93,28 @@ export default function App() {
           }}
         />
 
-        <AnimatePresence>
-          {createPreset !== null && (
-            <CreateRoomModal
-              initialSettings={createPreset.settings}
-              skipModePicker={createPreset.skipModePicker}
-              onClose={() => setCreatePreset(null)}
-              onCreate={createRoom}
-              connecting={connecting}
-            />
-          )}
-        </AnimatePresence>
+        {createPreset !== null && (
+          <CreateRoomModal
+            initialSettings={createPreset.settings}
+            skipModePicker={createPreset.skipModePicker}
+            onClose={() => setCreatePreset(null)}
+            onCreate={createRoom}
+            connecting={connecting}
+          />
+        )}
 
-        <AnimatePresence>
-          {joinModalOpen && (
-            <JoinRoomModal
-              initialCode={urlRoomCode}
-              onClose={() => {
-                setJoinModalOpen(false);
-                clearError();
-              }}
-              onJoin={joinRoom}
-              connecting={connecting}
-              serverError={error}
-            />
-          )}
-        </AnimatePresence>
+        {joinModalOpen && (
+          <JoinRoomModal
+            initialCode={urlRoomCode}
+            onClose={() => {
+              setJoinModalOpen(false);
+              clearError();
+            }}
+            onJoin={joinRoom}
+            connecting={connecting}
+            serverError={error}
+          />
+        )}
       </>
     );
   }
@@ -116,34 +122,36 @@ export default function App() {
   const me = room.players.find((p) => p.id === playerId);
   const isHost = room.hostId === playerId;
   const modeMeta = GAME_MODES_META[room.settings.mode];
+  const modeToken = ACCENT_TOKENS[modeMeta.accent];
 
   return (
     <div className="min-h-screen bg-math-grid flex flex-col">
       {/* Room Top Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="font-display text-base font-extrabold text-slate-900 whitespace-nowrap shrink-0">
+            <span className={`w-2.5 h-2.5 rounded-sm shrink-0 ${modeToken.bg}`} />
+            <span className="font-display text-base font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
               МатАрена ЕГЭ
             </span>
-            <span className="text-slate-300" aria-hidden="true">
+            <span className="text-slate-600" aria-hidden="true">
               /
             </span>
-            <span className="text-xs font-semibold text-slate-600 truncate">
+            <span className="text-xs font-semibold text-slate-300 truncate">
               {modeMeta.title}
             </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {!connected && (
-              <span className="text-xs text-orange-600 font-medium mr-2">
+              <span className="text-xs text-amber-400 font-medium mr-2">
                 Переподключение…
               </span>
             )}
             <button
               type="button"
               onClick={toggleMute}
-              className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+              className="p-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
               title={muted ? 'Включить звук' : 'Выключить звук'}
               aria-label={muted ? 'Включить звук' : 'Выключить звук'}
             >
@@ -152,7 +160,7 @@ export default function App() {
             <button
               type="button"
               onClick={leaveRoom}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-red-950/60 hover:border-red-700 hover:text-red-200 text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Выйти</span>
@@ -165,11 +173,11 @@ export default function App() {
         <HostControlsBar
           room={room}
           isHost={isHost}
-          onPause={() => send('game:pause')}
-          onResume={() => send('game:resume')}
-          onNext={() => send('game:next')}
-          onEnd={() => send('game:end')}
-          onRestart={() => send('game:restart')}
+          onPause={handlePause}
+          onResume={handleResume}
+          onNext={handleNext}
+          onEnd={handleEnd}
+          onRestart={handleRestart}
         />
 
         {room.status === 'lobby' && (
@@ -179,9 +187,17 @@ export default function App() {
             isHost={isHost}
             onUpdateSettings={(settings) => send('room:update_settings', { settings })}
             onSetAnimal={(animal) => send('player:set_animal', { animal })}
-            onStartGame={() => send('game:start')}
+            onStartGame={handleStartGame}
             onKickPlayer={(targetId) => send('player:kick', { targetId })}
             onSendChat={(text) => send('chat:send', { text })}
+          />
+        )}
+
+        {room.status === 'countdown' && (
+          <CountdownView
+            room={room}
+            isHost={isHost}
+            onSkipCountdown={handleNext}
           />
         )}
 
@@ -190,8 +206,8 @@ export default function App() {
             room={room}
             playerId={playerId}
             isHost={isHost}
-            onRestartToLobby={() => send('game:restart')}
-            onPlayAgain={() => send('game:start')}
+            onRestartToLobby={handleRestart}
+            onPlayAgain={handleStartGame}
           />
         )}
 

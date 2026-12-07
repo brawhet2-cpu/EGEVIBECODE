@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   Pencil,
   Eraser,
@@ -53,6 +52,7 @@ export const DrawGuessView: React.FC<Props> = ({
   onDrawStream,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRectRef = useRef<DOMRect | null>(null);
   const localStrokesRef = useRef<DrawStroke[]>([]);
   const activeStrokeIdRef = useRef<string | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -82,61 +82,94 @@ export const DrawGuessView: React.FC<Props> = ({
     lastSentPointRef.current = null;
   }, [room.currentRound, room.status]);
 
+  const drawLatestSegment = useCallback((stroke: DrawStroke) => {
+    const canvas = canvasRef.current;
+    if (!canvas || stroke.points.length === 0) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const pts = stroke.points;
+    const n = pts.length;
+
+    ctx.save();
+    ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
+    ctx.strokeStyle = stroke.isEraser ? '#000000' : stroke.color;
+    ctx.lineWidth = stroke.isEraser ? stroke.width * 2.5 : stroke.width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+
+    if (n === 1) {
+      const fx = pts[0].x * w;
+      const fy = pts[0].y * h;
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + 0.1, fy + 0.1);
+    } else if (n === 2) {
+      const p0 = pts[0];
+      const p1 = pts[1];
+      ctx.moveTo(p0.x * w, p0.y * h);
+      ctx.lineTo(((p0.x + p1.x) * 0.5) * w, ((p0.y + p1.y) * 0.5) * h);
+    } else {
+      const p0 = pts[n - 3];
+      const p1 = pts[n - 2];
+      const p2 = pts[n - 1];
+      const m1x = ((p0.x + p1.x) * 0.5) * w;
+      const m1y = ((p0.y + p1.y) * 0.5) * h;
+      const m2x = ((p1.x + p2.x) * 0.5) * w;
+      const m2y = ((p1.y + p2.y) * 0.5) * h;
+      ctx.moveTo(m1x, m1y);
+      ctx.quadraticCurveTo(p1.x * w, p1.y * h, m2x, m2y);
+    }
+
+    ctx.stroke();
+    ctx.restore();
+  }, []);
+
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Subtle blueprint grid on canvas
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-    ctx.lineWidth = 1;
-    for (let x = 40; x < canvas.width; x += 40) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, canvas.height);
-      ctx.stroke();
-    }
-    for (let y = 40; y < canvas.height; y += 40) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(canvas.width, y);
-      ctx.stroke();
-    }
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
 
     for (const stroke of localStrokesRef.current) {
       if (stroke.points.length === 0) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
       ctx.beginPath();
-      ctx.strokeStyle = stroke.isEraser ? '#FFFFFF' : stroke.color;
+      ctx.strokeStyle = stroke.isEraser ? '#000000' : stroke.color;
       ctx.lineWidth = stroke.isEraser ? stroke.width * 2.5 : stroke.width;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
       const first = stroke.points[0];
-      const fx = first.x * canvas.width;
-      const fy = first.y * canvas.height;
+      const fx = first.x * w;
+      const fy = first.y * h;
       ctx.moveTo(fx, fy);
 
       if (stroke.points.length === 1) {
         ctx.lineTo(fx + 0.1, fy + 0.1);
       } else if (stroke.points.length === 2) {
         const second = stroke.points[1];
-        ctx.lineTo(second.x * canvas.width, second.y * canvas.height);
+        ctx.lineTo(second.x * w, second.y * h);
       } else {
         for (let i = 1; i < stroke.points.length - 1; i++) {
           const p1 = stroke.points[i];
           const p2 = stroke.points[i + 1];
-          const xc = ((p1.x + p2.x) * 0.5) * canvas.width;
-          const yc = ((p1.y + p2.y) * 0.5) * canvas.height;
-          ctx.quadraticCurveTo(p1.x * canvas.width, p1.y * canvas.height, xc, yc);
+          const xc = ((p1.x + p2.x) * 0.5) * w;
+          const yc = ((p1.y + p2.y) * 0.5) * h;
+          ctx.quadraticCurveTo(p1.x * w, p1.y * h, xc, yc);
         }
         const last = stroke.points[stroke.points.length - 1];
-        ctx.lineTo(last.x * canvas.width, last.y * canvas.height);
+        ctx.lineTo(last.x * w, last.y * h);
       }
       ctx.stroke();
+      ctx.restore();
     }
   }, []);
 
@@ -163,15 +196,16 @@ export const DrawGuessView: React.FC<Props> = ({
     redrawCanvas();
   }, [room.strokes, redrawCanvas]);
 
-  // Listen to real-time incremental stroke stream from other participants
+  // Listen to real-time incremental stroke stream from other participants (O(1) draw per point)
   useEffect(() => {
     const unsub = onDrawStream((type, payload) => {
       if (type === 'start') {
         const stroke = payload as DrawStroke;
         if (stroke.playerId === me?.id || stroke.id === activeStrokeIdRef.current) return;
         if (!localStrokesRef.current.some((s) => s.id === stroke.id)) {
-          localStrokesRef.current.push({ ...stroke, points: [...stroke.points] });
-          redrawCanvas();
+          const copy = { ...stroke, points: [...stroke.points] };
+          localStrokesRef.current.push(copy);
+          drawLatestSegment(copy);
         }
       } else if (type === 'append') {
         const { id, point } = payload as { id: string; point: { x: number; y: number } };
@@ -179,12 +213,12 @@ export const DrawGuessView: React.FC<Props> = ({
         const target = localStrokesRef.current.find((s) => s.id === id);
         if (target && target.playerId !== me?.id) {
           target.points.push(point);
-          redrawCanvas();
+          drawLatestSegment(target);
         }
       }
     });
     return unsub;
-  }, [onDrawStream, redrawCanvas, me?.id]);
+  }, [onDrawStream, drawLatestSegment, me?.id]);
 
   useEffect(() => {
     if (hasGuessed) {
@@ -195,7 +229,7 @@ export const DrawGuessView: React.FC<Props> = ({
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRectRef.current ?? canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
     return {
       x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
@@ -216,6 +250,7 @@ export const DrawGuessView: React.FC<Props> = ({
       // ignore if capture is unsupported
     }
 
+    canvasRectRef.current = e.currentTarget.getBoundingClientRect();
     const pt = getNormalizedPoint(e);
     const id = `str_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     activePointerIdRef.current = e.pointerId;
@@ -232,7 +267,7 @@ export const DrawGuessView: React.FC<Props> = ({
       isEraser,
     };
     localStrokesRef.current.push(stroke);
-    redrawCanvas();
+    drawLatestSegment(stroke);
     onStartStroke(stroke);
   };
 
@@ -250,14 +285,14 @@ export const DrawGuessView: React.FC<Props> = ({
     if (prev) {
       const dx = pt.x - prev.x;
       const dy = pt.y - prev.y;
-      if (dx * dx + dy * dy < 0.000004) return;
+      if (dx * dx + dy * dy < 0.000018) return;
     }
 
     const target = localStrokesRef.current.find((s) => s.id === activeStrokeIdRef.current);
     if (target) {
       target.points.push(pt);
       lastSentPointRef.current = pt;
-      redrawCanvas();
+      drawLatestSegment(target);
       onAppendStroke(activeStrokeIdRef.current, pt);
     }
   };
@@ -273,10 +308,15 @@ export const DrawGuessView: React.FC<Props> = ({
     } catch {
       // ignore
     }
+    const hadActive = isDrawingRef.current;
     isDrawingRef.current = false;
     activeStrokeIdRef.current = null;
     activePointerIdRef.current = null;
     lastSentPointRef.current = null;
+    canvasRectRef.current = null;
+    if (hadActive) {
+      redrawCanvas();
+    }
   };
 
   const handleGuessSubmit = (e: React.FormEvent) => {
@@ -304,8 +344,8 @@ export const DrawGuessView: React.FC<Props> = ({
           label={isCustomMode ? 'Время на ввод слова' : 'Выбор слова художником'}
         />
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+        <div className="surface-card rounded-2xl p-6 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                 {isCustomMode ? <PenTool className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
@@ -421,28 +461,31 @@ export const DrawGuessView: React.FC<Props> = ({
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Canvas Area */}
-        <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div className="xl:col-span-8 surface-card rounded-2xl overflow-hidden">
+          <div className={`h-1.5 w-full ${isCustomMode ? 'bg-violet-600' : 'bg-emerald-600'}`} />
           {/* Prompt Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-            <div className="text-xs text-slate-600 flex items-center gap-2">
-              <Pencil className="w-4 h-4 text-emerald-600" />
+          <div className="px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-slate-300 flex items-center gap-2">
+              <Pencil className="w-4 h-4 text-emerald-400" />
               <span>
-                Рисует <strong className="text-slate-900">{drawerName}</strong>
+                Рисует <strong className="text-white">{drawerName}</strong>
               </span>
               <span aria-hidden="true">·</span>
               <span>{room.drawCategoryLabel}</span>
             </div>
 
-            <div className="font-mono text-sm font-bold tracking-widest text-slate-900">
+            <div className="font-mono text-sm font-bold tracking-widest">
               {isDrawer || isReveal || hasGuessed ? (
-                <span className="text-emerald-700">
+                <span className="text-emerald-400">
                   {(room.drawSecretWord ?? room.reveal?.correctAnswer ?? '').toUpperCase()}
                 </span>
               ) : (
-                <span>{room.drawMaskedWord}</span>
+                <span className="text-white">{room.drawMaskedWord}</span>
               )}
             </div>
           </div>
+
+          <div className="p-4 space-y-3">
 
           {isDrawer && room.drawHintText && (
             <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-2">
@@ -460,8 +503,15 @@ export const DrawGuessView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Drawing Canvas */}
-          <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-white touch-none select-none">
+          {/* Drawing Canvas (CSS blueprint background + transparent O(1) ink canvas) */}
+          <div
+            className="relative rounded-xl border border-slate-200 overflow-hidden bg-white touch-none select-none"
+            style={{
+              backgroundImage:
+                'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'40\' height=\'40\'%3E%3Cpath d=\'M40 0H0v40\' fill=\'none\' stroke=\'rgba(148,163,184,0.16)\' stroke-width=\'1\'/%3E%3C/svg%3E")',
+              backgroundSize: '40px 40px',
+            }}
+          >
             <canvas
               ref={canvasRef}
               width={800}
@@ -549,13 +599,14 @@ export const DrawGuessView: React.FC<Props> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
 
         {/* Guess Feed & Input */}
-        <div className="xl:col-span-4 bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-[500px]">
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-900">Варианты и угадывания</span>
-            <span className="text-xs text-slate-500 tabular-nums">
+        <div className="xl:col-span-4 surface-card rounded-2xl overflow-hidden flex flex-col h-[500px]">
+          <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+            <span className="text-xs font-bold">Варианты и угадывания</span>
+            <span className="text-xs font-mono text-slate-300 tabular-nums">
               Раунд {room.currentRound + 1} / {room.totalRounds}
             </span>
           </div>
@@ -581,13 +632,9 @@ export const DrawGuessView: React.FC<Props> = ({
           </div>
 
           {isReveal && room.reveal && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="mx-3 mb-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 font-semibold"
-            >
+            <div className="mx-3 mb-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 font-semibold animate-card-enter">
               Загаданное слово: {room.reveal.correctAnswer}
-            </motion.div>
+            </div>
           )}
 
           {!isDrawer && (

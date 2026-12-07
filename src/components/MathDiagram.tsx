@@ -5,7 +5,7 @@ interface Props {
   spec: DiagramSpec;
 }
 
-export const MathDiagram: React.FC<Props> = ({ spec }) => {
+export const MathDiagram: React.FC<Props> = React.memo(({ spec }) => {
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col items-center">
       {spec.kind === 'right_triangle' && (
@@ -218,4 +218,4 @@ export const MathDiagram: React.FC<Props> = ({ spec }) => {
       )}
     </div>
   );
-};
+});

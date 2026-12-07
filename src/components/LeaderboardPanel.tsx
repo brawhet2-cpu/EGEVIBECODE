@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Crown, Flame, CheckCircle2, Trophy, UserCheck, Pencil, Heart, Skull } from 'lucide-react';
 import { GameMode, PlayerPublicState } from '../shared/types';
 import { AnimalAvatar } from './AnimalAvatar';
@@ -12,7 +12,7 @@ interface Props {
   compact?: boolean;
 }
 
-export const LeaderboardPanel: React.FC<Props> = ({
+export const LeaderboardPanel: React.FC<Props> = React.memo(({
   players,
   currentPlayerId,
   mode,
@@ -20,20 +20,24 @@ export const LeaderboardPanel: React.FC<Props> = ({
   totalRounds,
   compact = false,
 }) => {
-  const sorted = [...players].sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
-    return a.totalTimeMs - b.totalTimeMs;
-  });
+  const sorted = useMemo(
+    () =>
+      [...players].sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+        return a.totalTimeMs - b.totalTimeMs;
+      }),
+    [players]
+  );
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
+    <div className="surface-card rounded-2xl overflow-hidden">
+      <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Trophy className="w-4 h-4 text-orange-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Таблица лидеров</h3>
+          <Trophy className="w-4 h-4 text-amber-400" />
+          <h3 className="text-sm font-bold">Таблица лидеров</h3>
         </div>
-        <span className="text-xs text-slate-500 tabular-nums">{players.length} уч.</span>
+        <span className="text-xs font-mono text-slate-300 tabular-nums">{players.length} уч.</span>
       </div>
 
       <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
@@ -45,7 +49,7 @@ export const LeaderboardPanel: React.FC<Props> = ({
             <div
               key={p.id}
               className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
-                isMe ? 'bg-blue-50/50' : 'bg-white'
+                isMe ? 'bg-blue-50/55' : 'bg-white'
               } ${!p.connected || p.eliminated ? 'opacity-55' : ''}`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -158,4 +162,4 @@ export const LeaderboardPanel: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

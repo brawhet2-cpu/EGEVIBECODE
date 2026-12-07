@@ -15,7 +15,6 @@ import { RoomPublicState, RoomSettings } from '../shared/types';
 import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
 import { EGE_TASK_CATEGORIES } from '../shared/egeData';
 import { RoomSettingsEditor, getEffectiveTopicSelection } from './RoomSettingsEditor';
-import { BubbleButton } from './BubbleEffects';
 import { AnimalAvatar } from './AnimalAvatar';
 import { AnimalPicker } from './AnimalPicker';
 
@@ -107,23 +106,25 @@ export const LobbyView: React.FC<Props> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left 8 cols: Room Info + Settings */}
+      {/* Left 8 cols: Dark Arena Banner + Layered Settings Sheet */}
       <div className="lg:col-span-8 space-y-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-arena-dark rounded-2xl border border-slate-800 text-white p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-medium text-slate-500 mb-1">
+            <div className="text-xs font-semibold text-blue-300 mb-1">
               Лобби ожидания · {modeMeta.subtitle}
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">{modeMeta.title}</h1>
-            <p className="mt-1 text-sm text-slate-600">{modeMeta.description}</p>
+            <h1 className="font-display text-2xl font-extrabold text-white">{modeMeta.title}</h1>
+            <p className="mt-1 text-sm text-slate-300">{modeMeta.description}</p>
           </div>
 
-          <div className="shrink-0 flex flex-col items-start sm:items-end gap-2">
-            <span className="text-xs font-medium text-slate-500">Код входа</span>
+          <div className="shrink-0 flex flex-col items-start sm:items-end gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Код входа
+            </span>
             <button
               type="button"
               onClick={copyCode}
-              className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-mono text-xl font-bold tracking-[0.2em] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 text-white font-mono text-xl font-bold tracking-[0.2em] transition-colors cursor-pointer"
             >
               <span>{room.code}</span>
               {copied ? (
@@ -136,107 +137,112 @@ export const LobbyView: React.FC<Props> = ({
         </div>
 
         {/* Settings Panel */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-6">
-          <div className="flex items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-200">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-slate-600" />
-              <h2 className="text-base font-bold text-slate-900">
+        <div className="surface-card rounded-2xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-800 bg-slate-900 text-white flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <SlidersHorizontal className="w-4 h-4 text-blue-400" />
+              <h2 className="text-base font-bold">
                 {isHost ? 'Настройки матча (управление хоста)' : 'Параметры выбранного режима'}
               </h2>
             </div>
             {!isHost && (
-              <span className="text-xs text-slate-500">Настройки меняет хост</span>
+              <span className="text-xs text-slate-300">Настройки меняет хост</span>
             )}
           </div>
 
-          {isHost ? (
-            <RoomSettingsEditor settings={room.settings} onChange={onUpdateSettings} />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="text-xs text-slate-500 mb-1">Режим</div>
-                <div className={`font-semibold ${modeToken.text}`}>{modeMeta.title}</div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="text-xs text-slate-500 mb-1">Баллы</div>
-                <div className="font-semibold text-slate-900 tabular-nums">
-                  +{room.settings.correctPoints} / {room.settings.wrongPenalty} / тайм-аут{' '}
-                  {room.settings.timeoutPenalty}
+          <div className="p-6">
+            {isHost ? (
+              <RoomSettingsEditor settings={room.settings} onChange={onUpdateSettings} />
+            ) : (
+              <div className="surface-well rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-xs text-slate-500 mb-1">Режим</div>
+                  <div className={`font-semibold ${modeToken.text}`}>{modeMeta.title}</div>
                 </div>
-              </div>
-              {(room.settings.mode === 'speed_quiz' ||
-                room.settings.mode === 'sync_blitz' ||
-                room.settings.mode === 'open_duel' ||
-                room.settings.mode === 'survival_knockout') && (
-                <div className="sm:col-span-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-xs text-slate-500 mb-1">Тема ЕГЭ</div>
-                  <div className="font-semibold text-slate-900">{topicLabel}</div>
-                </div>
-              )}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="text-xs text-slate-500 mb-1">Время на вопрос</div>
-                <div className="font-semibold text-slate-900 tabular-nums">
-                  {room.settings.timePerRoundSec} сек
-                </div>
-              </div>
-              {room.settings.mode === 'survival_knockout' && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-xs text-slate-500 mb-1">Жизни игроков</div>
-                  <div className="font-semibold text-red-600 tabular-nums">
-                    {room.settings.survivalLives} ❤️
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-xs text-slate-500 mb-1">Баллы</div>
+                  <div className="font-semibold text-slate-900 tabular-nums">
+                    +{room.settings.correctPoints} / {room.settings.wrongPenalty} / тайм-аут{' '}
+                    {room.settings.timeoutPenalty}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+                {(room.settings.mode === 'speed_quiz' ||
+                  room.settings.mode === 'sync_blitz' ||
+                  room.settings.mode === 'open_duel' ||
+                  room.settings.mode === 'survival_knockout') && (
+                  <div className="sm:col-span-2 p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                    <div className="text-xs text-slate-500 mb-1">Тема ЕГЭ</div>
+                    <div className="font-semibold text-slate-900">{topicLabel}</div>
+                  </div>
+                )}
+                <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-xs text-slate-500 mb-1">Время на вопрос</div>
+                  <div className="font-semibold text-slate-900 tabular-nums">
+                    {room.settings.timePerRoundSec} сек
+                  </div>
+                </div>
+                {room.settings.mode === 'survival_knockout' && (
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                    <div className="text-xs text-slate-500 mb-1">Жизни игроков</div>
+                    <div className="font-semibold text-red-600 tabular-nums">
+                      {room.settings.survivalLives} ❤️
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
-          {isHost && (
-            <div className="mt-6 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
-              <p className="text-xs text-slate-500">
-                {noTopicsSelected
-                  ? 'Выберите хотя бы одну тему заданий ЕГЭ выше, чтобы начать игру.'
-                  : 'Участники могут выбрать своего персонажа-животное справа перед началом.'}
-              </p>
-              <BubbleButton
-                type="button"
-                burstCount={0}
-                disabled={noTopicsSelected}
-                onClick={onStartGame}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Play className="w-4 h-4" />
-                <span>Начать игру</span>
-              </BubbleButton>
-            </div>
-          )}
+            {isHost && (
+              <div className="mt-6 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                <p className="text-xs text-slate-500">
+                  {noTopicsSelected
+                    ? 'Выберите хотя бы одну тему заданий ЕГЭ выше, чтобы начать игру.'
+                    : 'Участники могут выбрать своего персонажа-животное справа перед началом.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={noTopicsSelected}
+                  onClick={onStartGame}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-[0_3px_0_0_#047857] transition-all cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-4 h-4" />
+                  <span>Начать игру</span>
+                </button>
+              </div>
+            )}
 
-          {!isHost && (
-            <div className="mt-6 pt-4 border-t border-slate-200 text-xs text-slate-500 text-center">
-              Ожидаем, пока хост запустит игру…
-            </div>
-          )}
+            {!isHost && (
+              <div className="mt-6 pt-4 border-t border-slate-200 text-xs text-slate-500 text-center">
+                Ожидаем, пока хост запустит игру…
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Right 4 cols: Animal Selector + Players + Chat */}
-      <div className="lg:col-span-4 space-y-6">
+      <div className="lg:col-span-4 space-y-5">
         {me && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-              <Sparkles className="w-4 h-4 text-orange-600" />
+          <div className="surface-card rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 bg-slate-900 text-white flex items-center gap-2 text-xs font-bold">
+              <Sparkles className="w-4 h-4 text-amber-400" />
               <span>Ваш персонаж</span>
             </div>
-            <AnimalPicker selected={me.animal} onSelect={onSetAnimal} compact />
+            <div className="p-3.5">
+              <AnimalPicker selected={me.animal} onSelect={onSetAnimal} compact />
+            </div>
           </div>
         )}
 
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+        <div className="surface-card rounded-2xl overflow-hidden">
+          <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-blue-600" />
-              <h3 className="text-sm font-bold text-slate-900">Участники комнаты</h3>
+              <Users className="w-4 h-4 text-blue-400" />
+              <h3 className="text-sm font-bold">Участники комнаты</h3>
             </div>
-            <span className="text-xs text-slate-500 tabular-nums">{room.players.length}</span>
+            <span className="text-xs font-mono text-slate-300 tabular-nums">
+              {room.players.length}
+            </span>
           </div>
 
           <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
@@ -245,7 +251,9 @@ export const LobbyView: React.FC<Props> = ({
               return (
                 <div
                   key={p.id}
-                  className="px-4 py-3 flex items-center justify-between gap-3"
+                  className={`px-4 py-3 flex items-center justify-between gap-3 ${
+                    p.id === playerId ? 'bg-blue-50/45' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <AnimalAvatar animal={p.animal} size="sm" mood="idle" />
@@ -255,7 +263,7 @@ export const LobbyView: React.FC<Props> = ({
                           {p.name}
                         </span>
                         {p.id === playerId && (
-                          <span className="text-xs text-blue-600 font-medium">(Вы)</span>
+                          <span className="text-xs text-blue-600 font-semibold">(Вы)</span>
                         )}
                       </div>
                       <div className="text-xs text-slate-500">
@@ -284,11 +292,11 @@ export const LobbyView: React.FC<Props> = ({
         </div>
 
         {/* Lobby Chat */}
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-60">
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700">
+        <div className="surface-card rounded-2xl overflow-hidden flex flex-col h-60">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-800">
             Чат комнаты
           </div>
-          <div className="flex-1 p-3 space-y-2 overflow-y-auto text-xs">
+          <div className="flex-1 p-3 space-y-2 overflow-y-auto text-xs bg-slate-50/40">
             {room.messages.map((m) => (
               <div
                 key={m.id}
@@ -301,14 +309,14 @@ export const LobbyView: React.FC<Props> = ({
               </div>
             ))}
           </div>
-          <form onSubmit={handleChatSubmit} className="p-2.5 border-t border-slate-200 flex gap-2">
+          <form onSubmit={handleChatSubmit} className="p-2.5 border-t border-slate-200 bg-white flex gap-2">
             <input
               type="text"
               value={chatText}
               onChange={(e) => setChatText(e.target.value)}
               placeholder="Написать сообщение..."
               maxLength={140}
-              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
             <button
               type="submit"

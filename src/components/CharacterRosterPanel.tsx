@@ -12,7 +12,7 @@ interface Props {
   guessedPlayerIds: string[];
 }
 
-export const CharacterRosterPanel: React.FC<Props> = ({
+export const CharacterRosterPanel: React.FC<Props> = React.memo(({
   players,
   currentPlayerId,
   mode,
@@ -24,16 +24,16 @@ export const CharacterRosterPanel: React.FC<Props> = ({
     mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz';
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+    <div className="surface-card rounded-2xl overflow-hidden">
+      <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <EyeOff className="w-4 h-4 text-violet-600" />
-          <h3 className="text-sm font-bold text-slate-900">Участники (интрига до финала)</h3>
+          <EyeOff className="w-4 h-4 text-violet-400" />
+          <h3 className="text-sm font-bold">Участники (интрига до финала)</h3>
         </div>
-        <span className="text-xs text-slate-500 tabular-nums">{players.length}</span>
+        <span className="text-xs font-mono text-slate-300 tabular-nums">{players.length}</span>
       </div>
 
-      <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+      <div className="p-3 surface-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
         {players.map((p) => {
           const animalMeta = getAnimalMeta(p.animal);
           const isMe = p.id === currentPlayerId;
@@ -108,4 +108,4 @@ export const CharacterRosterPanel: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

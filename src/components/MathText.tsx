@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 
 interface Props {
   text: string;
@@ -450,7 +450,11 @@ function renderMathSegment(segment: string, keyPrefix: string): React.ReactNode[
   return results;
 }
 
-export const MathText: React.FC<Props> = ({ text, className = '' }) => {
-  const normalized = normalizeUnicodeScripts(text);
-  return <span className={className}>{renderMathSegment(normalized, 'mt')}</span>;
-};
+export const MathText: React.FC<Props> = React.memo(({ text, className = '' }) => {
+  const rendered = useMemo(() => {
+    const normalized = normalizeUnicodeScripts(text);
+    return renderMathSegment(normalized, 'mt');
+  }, [text]);
+
+  return <span className={className}>{rendered}</span>;
+});

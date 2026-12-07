@@ -12,6 +12,7 @@ export type GameMode =
 
 export type RoomStatus =
   | 'lobby'
+  | 'countdown'
   | 'draw_choosing'
   | 'playing'
   | 'round_reveal'

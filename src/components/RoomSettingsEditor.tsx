@@ -86,7 +86,7 @@ export function getEffectiveTopicSelection(settings: RoomSettings): {
   };
 }
 
-export const RoomSettingsEditor: React.FC<Props> = ({
+export const RoomSettingsEditor: React.FC<Props> = React.memo(({
   settings,
   onChange,
   disabled = false,
@@ -181,14 +181,17 @@ export const RoomSettingsEditor: React.FC<Props> = ({
     }
   };
 
-  const matchingQuestionCount = EGE_QUESTIONS.filter((q) => {
-    if (!enabledTaskSet.has(q.taskNumber)) return false;
-    const allowed = enabledSubtopics[q.taskNumber];
-    if (Array.isArray(allowed)) {
-      return allowed.includes('all') || allowed.includes(q.subtopicId);
-    }
-    return true;
-  }).length;
+  const matchingQuestionCount = React.useMemo(() => {
+    const taskSet = new Set(enabledTasks);
+    return EGE_QUESTIONS.filter((q) => {
+      if (!taskSet.has(q.taskNumber)) return false;
+      const allowed = enabledSubtopics[q.taskNumber];
+      if (Array.isArray(allowed)) {
+        return allowed.includes('all') || allowed.includes(q.subtopicId);
+      }
+      return true;
+    }).length;
+  }, [enabledTasks, enabledSubtopics]);
 
   const focusedTaskMeta =
     focusedTaskNum !== null
@@ -292,36 +295,44 @@ export const RoomSettingsEditor: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Mode Description Banner */}
-      <div className={`rounded-2xl border p-4 space-y-2 ${activeToken.bgSoft} ${activeToken.border}`}>
-        <div className="flex items-center gap-2.5">
-          <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${activeToken.bg} text-white`}
-          >
-            {GAME_MODE_ICONS[settings.mode]}
-          </div>
-          <div>
-            <div className="text-sm font-bold text-slate-900">{activeMeta.title}</div>
-            <div className="text-xs text-slate-600">{activeMeta.subtitle}</div>
-          </div>
-        </div>
-        <p className="text-xs text-slate-700 leading-relaxed">{activeMeta.description}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-          {activeMeta.rulesSummary.map((rule, i) => (
-            <div
-              key={i}
-              className="flex items-start gap-1.5 text-[11px] text-slate-700 bg-white/85 rounded-lg px-2.5 py-1.5 border border-white"
-            >
-              <Check className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${activeToken.text}`} />
-              <span>{rule}</span>
+      {/* Mode Description Banner (Dark Arena Card) */}
+      <div className="bg-arena-dark rounded-2xl border border-slate-800 text-white shadow-md overflow-hidden">
+        <div className={`h-1.5 w-full ${activeToken.bg}`} />
+        <div className="p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeToken.bg} text-white shadow-sm`}
+              >
+                {GAME_MODE_ICONS[settings.mode]}
+              </div>
+              <div>
+                <div className="text-sm font-extrabold text-white">{activeMeta.title}</div>
+                <div className="text-xs text-blue-300">{activeMeta.subtitle}</div>
+              </div>
             </div>
-          ))}
+            <span className="font-mono text-2xl font-black text-slate-500/60 select-none">
+              {activeMeta.mathGlyph}
+            </span>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">{activeMeta.description}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
+            {activeMeta.rulesSummary.map((rule, i) => (
+              <div
+                key={i}
+                className="flex items-start gap-1.5 text-[11px] text-slate-200 bg-slate-950/65 rounded-xl px-2.5 py-2 border border-slate-800"
+              >
+                <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-400" />
+                <span>{rule}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
       {/* Free Multi-Select EGE Task & Subtopic Toggles */}
       {isQuizMode && (
-        <div className="space-y-3">
+        <div className="surface-well rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <SlidersHorizontal className="w-4 h-4 text-slate-500" />
@@ -474,7 +485,7 @@ export const RoomSettingsEditor: React.FC<Props> = ({
           {/* Subtopic Multi-Toggle Drawer for Focused Task */}
           {focusedTaskMeta &&
             focusedTaskMeta.subtopics.filter((s) => s.id !== 'all').length > 1 && (
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+              <div className="rounded-xl bg-white border border-slate-200 shadow-xs p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                     {EGE_TASK_ICONS[focusedTaskMeta.taskNumber]}
@@ -544,7 +555,7 @@ export const RoomSettingsEditor: React.FC<Props> = ({
       )}
 
       {/* Flexible Scoring & Timing Panel (Available across ALL modes!) */}
-      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+      <div className="surface-well rounded-2xl p-4 space-y-4">
         <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
           <Award className="w-4 h-4 text-emerald-600" />
           <span>Гибкая настройка баллов и времени</span>
@@ -552,7 +563,7 @@ export const RoomSettingsEditor: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           {/* Points for correct answer */}
-          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+          <div className="bg-gradient-to-b from-emerald-50/60 to-white rounded-xl border border-slate-200 border-t-2 border-t-emerald-500 p-3 space-y-2 shadow-xs">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
               <Award className="w-3.5 h-3.5" />
               <span>За верный ответ</span>
@@ -587,13 +598,13 @@ export const RoomSettingsEditor: React.FC<Props> = ({
                     correctPoints: Math.min(100, Math.max(1, Number(e.target.value) || 1)),
                   })
                 }
-                className="w-16 px-2 py-1 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900"
+                className="w-16 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-slate-900"
               />
             </div>
           </div>
 
           {/* Penalty for wrong answer */}
-          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+          <div className="bg-gradient-to-b from-red-50/60 to-white rounded-xl border border-slate-200 border-t-2 border-t-red-500 p-3 space-y-2 shadow-xs">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-red-600">
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>За ошибку</span>
@@ -628,13 +639,13 @@ export const RoomSettingsEditor: React.FC<Props> = ({
                   const v = Math.min(50, Math.max(0, Number(e.target.value) || 0));
                   update({ wrongPenalty: v === 0 ? 0 : -v });
                 }}
-                className="w-16 px-2 py-1 rounded-md border border-slate-300 font-mono text-xs font-bold text-slate-900"
+                className="w-16 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-slate-900"
               />
             </div>
           </div>
 
           {/* Penalty for timeout (not answering in time) */}
-          <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+          <div className="bg-gradient-to-b from-amber-50/60 to-white rounded-xl border border-slate-200 border-t-2 border-t-orange-500 p-3 space-y-2 shadow-xs">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-orange-600">
               <TimerOff className="w-3.5 h-3.5" />
               <span>Если не успел</span>
@@ -792,7 +803,7 @@ export const RoomSettingsEditor: React.FC<Props> = ({
       </div>
 
       {/* Mode-Specific Extra Options + Hide Leaderboard Toggle */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div className="surface-well rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
           <div className="flex items-center gap-2.5">
             <EyeOff className="w-4 h-4 text-slate-600 shrink-0" />
@@ -1021,4 +1032,4 @@ export const RoomSettingsEditor: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

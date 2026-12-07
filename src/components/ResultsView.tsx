@@ -14,7 +14,6 @@ import { getAnimalMeta } from '../shared/animals';
 import { GAME_MODES_META } from '../utils/theme';
 import { soundEngine } from '../utils/sound';
 import { AnimalAvatar } from './AnimalAvatar';
-import { BubbleButton } from './BubbleEffects';
 
 interface Props {
   room: RoomPublicState;
@@ -452,15 +451,14 @@ export const ResultsView: React.FC<Props> = ({
             animate={{ opacity: 1, y: 0 }}
             className="relative z-10 mt-8 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-center gap-3"
           >
-            <BubbleButton
+            <button
               type="button"
-              burstCount={0}
               onClick={onPlayAgain}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-sm font-bold transition-all cursor-pointer"
             >
               <Play className="w-4 h-4" />
               <span>Сыграть ещё раз</span>
-            </BubbleButton>
+            </button>
             <button
               type="button"
               onClick={onRestartToLobby}

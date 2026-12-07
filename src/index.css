@@ -21,13 +21,33 @@
   }
 }
 
-/* Subtle architectural coordinate grid backdrop */
+/* Architectural drafting canvas backdrop: single cached 128x128 SVG tile for zero-lag scrolling */
 .bg-math-grid {
-  background-color: #F4F5F7;
+  background-color: #CFD9E8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M32 0v128M64 0v128M96 0v128M0 32h128M0 64h128M0 96h128' stroke='rgba(15,23,42,0.045)' stroke-width='1'/%3E%3Cpath d='M0 0h128M0 0v128' stroke='rgba(15,23,42,0.1)' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 128px 128px;
+}
+
+/* Midnight slate blueprint stage: single cached 40x40 SVG tile + subtle static corner wash */
+.bg-arena-dark {
+  background-color: #0F172A;
   background-image:
-    linear-gradient(to right, rgba(100, 116, 139, 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(100, 116, 139, 0.07) 1px, transparent 1px);
-  background-size: 32px 32px;
+    radial-gradient(circle at 82% 14%, rgba(59, 130, 246, 0.2), transparent 55%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 0h40M0 0v40' stroke='rgba(148,163,184,0.085)' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 40px 40px;
+}
+
+/* Tactile elevated drafting sheet (tinted, never stark flat white) */
+.surface-card {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4F7FC 100%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.2);
+}
+
+/* Recessed container well for clear tonal contrast inside cards */
+.surface-well {
+  background-color: #DCE4F0;
+  border: 1px solid rgba(15, 23, 42, 0.12);
 }
 
 /* Custom thin scrollbars */
@@ -46,54 +66,89 @@
   background: rgba(100, 116, 139, 0.45);
 }
 
-/* Lightweight GPU-only character & podium animations */
+/* Lightweight GPU-only enter, character & podium animations */
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modalBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 @keyframes animalPop {
   0% { transform: translate3d(0, 0, 0) scale(1); }
-  40% { transform: translate3d(0, -4px, 0) scale(1.1); }
+  40% { transform: translate3d(0, -4px, 0) scale(1.08); }
   100% { transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes animalCelebrate {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -6px, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
 }
 
 @keyframes handCheerLeft {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(-1px, -7px, 0); }
+  50% { transform: translate3d(-1px, -6px, 0); }
 }
 
 @keyframes handCheerRight {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(1px, -7px, 0); }
+  50% { transform: translate3d(1px, -6px, 0); }
 }
 
 @keyframes podiumFloat {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -5px, 0); }
+  50% { transform: translate3d(0, -4px, 0); }
+}
+
+.animate-card-enter {
+  animation: cardEnter 0.16s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.animate-modal-backdrop {
+  animation: modalBackdrop 0.14s ease-out 1;
+}
+
+.animate-modal-pop {
+  animation: modalPop 0.18s cubic-bezier(0.16, 1, 0.3, 1) 1;
 }
 
 .animate-animal-pop {
-  animation: animalPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: animalPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 .animate-animal-celebrate {
-  animation: animalCelebrate 1.1s ease-in-out infinite;
-  will-change: transform;
+  animation: animalCelebrate 1.15s ease-in-out infinite;
 }
 
 .animate-hand-cheer-left {
-  animation: handCheerLeft 1.1s ease-in-out infinite;
-  will-change: transform;
+  animation: handCheerLeft 1.15s ease-in-out infinite;
 }
 
 .animate-hand-cheer-right {
-  animation: handCheerRight 1.1s ease-in-out infinite;
-  will-change: transform;
+  animation: handCheerRight 1.15s ease-in-out infinite;
 }
 
 .animate-podium-float {
   animation: podiumFloat 2s ease-in-out infinite;
-  will-change: transform;
 }
 

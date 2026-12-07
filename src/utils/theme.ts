@@ -6,6 +6,7 @@ export const ACCENT_TOKENS: Record<
     label: string;
     bg: string;
     bgSoft: string;
+    cardGradient: string;
     text: string;
     border: string;
     ring: string;
@@ -17,6 +18,7 @@ export const ACCENT_TOKENS: Record<
     label: 'Синий',
     bg: 'bg-blue-600',
     bgSoft: 'bg-blue-50',
+    cardGradient: 'bg-gradient-to-br from-blue-50 via-white to-slate-50',
     text: 'text-blue-700',
     border: 'border-blue-200',
     ring: 'focus-visible:ring-blue-600',
@@ -27,6 +29,7 @@ export const ACCENT_TOKENS: Record<
     label: 'Фиолетовый',
     bg: 'bg-violet-600',
     bgSoft: 'bg-violet-50',
+    cardGradient: 'bg-gradient-to-br from-violet-50 via-white to-slate-50',
     text: 'text-violet-700',
     border: 'border-violet-200',
     ring: 'focus-visible:ring-violet-600',
@@ -37,6 +40,7 @@ export const ACCENT_TOKENS: Record<
     label: 'Оранжевый',
     bg: 'bg-orange-600',
     bgSoft: 'bg-orange-50',
+    cardGradient: 'bg-gradient-to-br from-amber-50 via-white to-slate-50',
     text: 'text-orange-700',
     border: 'border-orange-200',
     ring: 'focus-visible:ring-orange-600',
@@ -47,6 +51,7 @@ export const ACCENT_TOKENS: Record<
     label: 'Зелёный',
     bg: 'bg-emerald-600',
     bgSoft: 'bg-emerald-50',
+    cardGradient: 'bg-gradient-to-br from-emerald-50 via-white to-slate-50',
     text: 'text-emerald-700',
     border: 'border-emerald-200',
     ring: 'focus-visible:ring-emerald-600',
@@ -57,6 +62,7 @@ export const ACCENT_TOKENS: Record<
     label: 'Красный',
     bg: 'bg-red-600',
     bgSoft: 'bg-red-50',
+    cardGradient: 'bg-gradient-to-br from-rose-50 via-white to-slate-50',
     text: 'text-red-700',
     border: 'border-red-200',
     ring: 'focus-visible:ring-red-600',
@@ -65,12 +71,13 @@ export const ACCENT_TOKENS: Record<
   },
   slate: {
     label: 'Серый',
-    bg: 'bg-slate-600',
+    bg: 'bg-slate-700',
     bgSoft: 'bg-slate-100',
+    cardGradient: 'bg-gradient-to-br from-slate-200/70 via-white to-slate-50',
     text: 'text-slate-700',
     border: 'border-slate-300',
     ring: 'focus-visible:ring-slate-600',
-    avatarBg: 'bg-slate-600 text-white',
+    avatarBg: 'bg-slate-700 text-white',
     dot: '#475569',
   },
 };
@@ -82,6 +89,7 @@ export interface GameModeMeta {
   subtitle: string;
   description: string;
   accent: AccentColor;
+  mathGlyph: string;
   rulesSummary: string[];
 }
 
@@ -94,6 +102,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Всем участникам выдаётся одинаковый набор заданий ЕГЭ. Решайте в своём темпе на максимальной скорости — побеждает тот, кто даст больше верных ответов.',
     accent: 'blue',
+    mathGlyph: '∑',
     rulesSummary: [
       'Одинаковая последовательность заданий для всех игроков',
       'Индивидуальный прогресс: переходите к следующей задаче сразу после ответа',
@@ -108,6 +117,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Все видят одно задание и выбирают ответ за отведённое время. Когда время истечёт или все ответят, открывается правильный ответ с решением.',
     accent: 'purple',
+    mathGlyph: 'Δ',
     rulesSummary: [
       'Единое задание и общий обратный отсчёт для всей комнаты',
       'Открытие ответа по таймеру или после выбора всех участников',
@@ -122,6 +132,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Повышенная сложность без вариантов ответа. Введите число вручную: кто ответил первым — забирает балл и переключает раунд, ошибка отнимает балл!',
     accent: 'orange',
+    mathGlyph: '∫',
     rulesSummary: [
       'Открытый текстовый ввод ответа как на реальном бланке ЕГЭ',
       'Первый верный ответ приносит +1 балл и сразу меняет задание',
@@ -136,6 +147,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'У каждого участника ограниченное число жизней. Ошибка или просрочка таймера забирают сердце — побеждает последний выживший или лидер по очкам!',
     accent: 'red',
+    mathGlyph: '∞',
     rulesSummary: [
       'Настраиваемый запас жизней (от 1 до 5 сердец)',
       'Неверный ответ или тайм-аут отнимают 1 жизнь',
@@ -150,6 +162,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Быстрые раунды на знание свойств степеней, логарифмов, теорем и ловушек ЕГЭ. Определите за секунды: утверждение верно или содержит подвох!',
     accent: 'emerald',
+    mathGlyph: '⇔',
     rulesSummary: [
       'Два варианта ответа: «Правда» или «Миф» на высокой скорости',
       'Охват формул, ОДЗ, производных, геометрии и вероятности',
@@ -164,6 +177,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Перед раундом художник выбирает 1 из 3 математических понятий и изображает его на холсте, а остальные угадывают слово или формулу.',
     accent: 'emerald',
+    mathGlyph: '∠',
     rulesSummary: [
       'Выбор одного из 3 терминов перед началом каждого раунда',
       'Засчитываются как названия, так и формулы (напр. y=ax^2+bx+c)',
@@ -178,6 +192,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Художник сам придумывает и вводит любое математическое слово перед раундом. Буквы постепенно открываются по таймеру!',
     accent: 'purple',
+    mathGlyph: 'π',
     rulesSummary: [
       'Полная свобода выбора термина или объекта для рисования',
       'Буквы загаданного слова автоматически открываются со временем',
@@ -192,6 +207,7 @@ export const GAME_MODES_META: Record<GameMode, GameModeMeta> = {
     description:
       'Угадывайте зашифрованное понятие из профильного ЕГЭ по математическим определениям. Открывайте буквы или назовите термин целиком!',
     accent: 'slate',
+    mathGlyph: '√',
     rulesSummary: [
       'Прогрессивные подсказки с формулами и свойствами из ЕГЭ',
       'Выбор между гонкой за первое угадывание или личным зачётом',
