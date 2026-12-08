@@ -35,26 +35,6 @@ const UNICODE_SUBSCRIPT_MAP: Record<string, string> = {
   '₉': '9',
 };
 
-function normalizeUnicodeScripts(input: string): string {
-  // Replace runs of Unicode superscripts with ^(run)
-  let out = input.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿˣ]+/g, (m) => {
-    const mapped = m
-      .split('')
-      .map((c) => UNICODE_SUPERSCRIPT_MAP[c] ?? c)
-      .join('');
-    return `^{${mapped}}`;
-  });
-  // Replace runs of Unicode subscripts with _{run}
-  out = out.replace(/[₀₁₂₃₄₅₆₇₈₉]+/g, (m) => {
-    const mapped = m
-      .split('')
-      .map((c) => UNICODE_SUBSCRIPT_MAP[c] ?? c)
-      .join('');
-    return `_{${mapped}}`;
-  });
-  return out;
-}
-
 function findMatchingParen(str: string, openIdx: number, openChar: string, closeChar: string): number {
   let depth = 0;
   for (let i = openIdx; i < str.length; i++) {
@@ -65,6 +45,110 @@ function findMatchingParen(str: string, openIdx: number, openChar: string, close
     }
   }
   return -1;
+}
+
+/**
+ * Normalizes mixed LaTeX (`$...$`, `\sqrt{...}`, `\log`, `\circ`, `{,}`, `\vec{a}`, etc.)
+ * and Unicode superscripts/subscripts into clean inline tokens understood by renderMathSegment.
+ */
+function normalizeMathInput(input: string): string {
+  let out = input;
+
+  // 1. Normalize LaTeX fraction aliases before touching braces
+  out = out.replace(/\\(?:d|t|c)?frac\{/g, '\\frac{');
+
+  // 2. Strip LaTeX math mode delimiters ($...$, $$...$$, \(...\), \[...\])
+  out = out.replace(/\$\$([\s\S]*?)\$\$/g, '$1');
+  out = out.replace(/\$([^$]+?)\$/g, '$1');
+  out = out.replace(/\\\(([\s\S]*?)\\\)/g, '$1');
+  out = out.replace(/\\\[([\s\S]*?)\\\]/g, '$1');
+
+  // 3. Russian decimal comma in braces {,} and thin spaces
+  out = out.replace(/\{,\}/g, ',');
+  out = out.replace(/\\[,;:!]\s*/g, ' ');
+  out = out.replace(/\\quad\b/g, '  ');
+
+  // 4. Sizing delimiters \left / \right
+  out = out.replace(/\\left\s*([(\[|])/g, '$1');
+  out = out.replace(/\\right\s*([)\]|])/g, '$1');
+  out = out.replace(/\\(?:left|right)\./g, '');
+
+  // 5. \sqrt[n]{expr} and \sqrt{expr} -> ⁿ√(expr) / √(expr)
+  let guard = 0;
+  while (out.includes('\\sqrt') && guard++ < 32) {
+    const idx = out.indexOf('\\sqrt');
+    let pos = idx + 5;
+    let degreePrefix = '';
+    if (out[pos] === '[') {
+      const closeBr = findMatchingParen(out, pos, '[', ']');
+      if (closeBr !== -1) {
+        const deg = out.slice(pos + 1, closeBr).trim();
+        degreePrefix = deg === '3' ? '³' : deg === '4' ? '⁴' : `^{${deg}}`;
+        pos = closeBr + 1;
+      }
+    }
+    while (out[pos] === ' ') pos++;
+    if (out[pos] === '{') {
+      const closeCurly = findMatchingParen(out, pos, '{', '}');
+      if (closeCurly !== -1) {
+        const inner = out.slice(pos + 1, closeCurly);
+        out = `${out.slice(0, idx)}${degreePrefix}√(${inner})${out.slice(closeCurly + 1)}`;
+        continue;
+      }
+    }
+    out = `${out.slice(0, idx)}${degreePrefix}√${out.slice(pos)}`;
+  }
+
+  // 6. Named math functions & operators
+  out = out.replace(/\\(arcsin|arccos|arctg|arcctg|log|lg|ln|sin|cos|tg|ctg|lim|max|min)\b/g, '$1');
+  out = out.replace(/\^\s*\{\s*\\circ\s*\}/g, '°');
+  out = out.replace(/\^\s*\\circ\b/g, '°');
+  out = out.replace(/\\circ\b/g, '°');
+  out = out.replace(/\\degree\b/g, '°');
+  out = out.replace(/\\cdot\b/g, '·');
+  out = out.replace(/\\times\b/g, '×');
+  out = out.replace(/\\div\b/g, ':');
+  out = out.replace(/\\pm\b/g, '±');
+  out = out.replace(/\\leq?\b/g, '≤');
+  out = out.replace(/\\geq?\b/g, '≥');
+  out = out.replace(/\\neq?\b/g, '≠');
+  out = out.replace(/\\approx\b/g, '≈');
+  out = out.replace(/\\infty\b/g, '∞');
+  out = out.replace(/\\pi\b/g, 'π');
+  out = out.replace(/\\alpha\b/g, 'α');
+  out = out.replace(/\\beta\b/g, 'β');
+  out = out.replace(/\\gamma\b/g, 'γ');
+  out = out.replace(/\\Delta\b/g, 'Δ');
+  out = out.replace(/\\Sigma\b/g, '∑');
+  out = out.replace(/\\Phi\b/g, 'Φ');
+  out = out.replace(/\\phi\b/g, 'φ');
+  out = out.replace(/\\Rightarrow\b/g, '⇒');
+  out = out.replace(/\\rightarrow\b/g, '→');
+  out = out.replace(/\\to\b/g, '→');
+
+  // 7. Tidy spacing around binary · when chained without spaces (e.g. \vec{a}·\vec{b})
+  out = out.replace(/([a-zA-Z0-9)])·([\\a-zA-Z0-9(])/g, '$1 · $2');
+  // Tidy sin^2 25° -> add clean space if needed, keep sin^2 intact
+
+  // 8. Replace runs of Unicode superscripts with ^{run}
+  out = out.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿˣ]+/g, (m) => {
+    const mapped = m
+      .split('')
+      .map((c) => UNICODE_SUPERSCRIPT_MAP[c] ?? c)
+      .join('');
+    return `^{${mapped}}`;
+  });
+
+  // 9. Replace runs of Unicode subscripts with _{run}
+  out = out.replace(/[₀₁₂₃₄₅₆₇₈₉]+/g, (m) => {
+    const mapped = m
+      .split('')
+      .map((c) => UNICODE_SUBSCRIPT_MAP[c] ?? c)
+      .join('');
+    return `_{${mapped}}`;
+  });
+
+  return out;
 }
 
 function isMathTerm(term: string): boolean {
@@ -97,7 +181,6 @@ function extractLeftOperand(str: string, slashIdx: number): { start: number; tex
             fnStart--;
           }
           const candidate = str.slice(fnStart, end);
-          // Check if there is a coefficient like 14·sin(...) or 4π
           return isMathTerm(candidate) ? { start: fnStart, text: candidate } : null;
         }
       }
@@ -111,7 +194,6 @@ function extractLeftOperand(str: string, slashIdx: number): { start: number; tex
     i >= 0 &&
     /[0-9a-zA-Z.,ππαβγ°^_{}−\-√]/.test(str[i])
   ) {
-    // Stop if we hit a unary/binary minus with space before it
     if ((str[i] === '-' || str[i] === '−') && i > 0 && str[i - 1] === ' ') {
       i++;
       break;
@@ -132,12 +214,10 @@ function extractRightOperand(str: string, slashIdx: number): { end: number; text
 
   const start = i;
 
-  // Function call or parenthesized denominator e.g. (4x - 7) or sin(341°)
   if (str[i] === '(') {
     const closeIdx = findMatchingParen(str, i, '(', ')');
     if (closeIdx !== -1) {
       let end = closeIdx + 1;
-      // Include trailing exponent like (x+1)^2
       if (str[end] === '^') {
         if (str[end + 1] === '{') {
           const c = findMatchingParen(str, end + 1, '{', '}');
@@ -156,7 +236,6 @@ function extractRightOperand(str: string, slashIdx: number): { end: number; text
     }
   }
 
-  // Function name followed by (...) e.g. sin(341°), √(x+1)
   if (/^(?:sin|cos|tg|ctg|lg|ln|log|√)/.test(str.slice(i))) {
     let k = i;
     while (k < str.length && /[a-zA-Z0-9_{}^√]/.test(str[k])) k++;
@@ -169,7 +248,6 @@ function extractRightOperand(str: string, slashIdx: number): { end: number; text
     }
   }
 
-  // Continuous token
   let k = i;
   if (str[k] === '-' || str[k] === '−') k++;
   while (k < str.length && /[0-9a-zA-Z.,ππαβγ°^_{}]/.test(str[k])) {
@@ -235,7 +313,32 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
       }
     }
 
-    // 2. Square root with overline: √(...) or √number
+    // 2. \vec{a} vector arrow
+    if (expr.startsWith('\\vec{', i)) {
+      const vecClose = findMatchingParen(expr, i + 4, '{', '}');
+      if (vecClose !== -1) {
+        flushText();
+        const inner = expr.slice(i + 5, vecClose);
+        nodes.push(
+          <span
+            key={`${keyPrefix}-vec-${keyCounter++}`}
+            className="relative inline-block mx-[1px] font-semibold"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-[0.42em] left-1/2 -translate-x-1/2 text-[0.65em] leading-none"
+            >
+              →
+            </span>
+            <span>{inner}</span>
+          </span>
+        );
+        i = vecClose + 1;
+        continue;
+      }
+    }
+
+    // 3. Square root with overline: √(...) or √number
     if (ch === '√') {
       if (expr[i + 1] === '(') {
         const closeIdx = findMatchingParen(expr, i + 1, '(', ')');
@@ -278,7 +381,7 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
       }
     }
 
-    // 3. Superscript: ^{...}, ^(...), or ^token
+    // 4. Superscript: ^{...}, ^(...), or ^token
     if (ch === '^') {
       if (expr[i + 1] === '{') {
         const closeIdx = findMatchingParen(expr, i + 1, '{', '}');
@@ -288,7 +391,7 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
           nodes.push(
             <sup
               key={`${keyPrefix}-sup-${keyCounter++}`}
-              className="text-[0.7em] font-semibold leading-none ml-[0.5px]"
+              className="text-[0.72em] font-semibold leading-none ml-[0.5px]"
             >
               {renderMathSegment(sup, `${keyPrefix}-sp-${keyCounter}`)}
             </sup>
@@ -304,7 +407,7 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
           nodes.push(
             <sup
               key={`${keyPrefix}-sup-${keyCounter++}`}
-              className="text-[0.7em] font-semibold leading-none ml-[0.5px]"
+              className="text-[0.72em] font-semibold leading-none ml-[0.5px]"
             >
               {renderMathSegment(sup, `${keyPrefix}-sp-${keyCounter}`)}
             </sup>
@@ -320,7 +423,7 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
           nodes.push(
             <sup
               key={`${keyPrefix}-sup-${keyCounter++}`}
-              className="text-[0.7em] font-semibold leading-none ml-[0.5px]"
+              className="text-[0.72em] font-semibold leading-none ml-[0.5px]"
             >
               {m[1]}
             </sup>
@@ -331,7 +434,7 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
       }
     }
 
-    // 4. Subscript: _{...} or _token
+    // 5. Subscript: _{...} or _token
     if (ch === '_') {
       if (expr[i + 1] === '{') {
         const closeIdx = findMatchingParen(expr, i + 1, '{', '}');
@@ -341,9 +444,9 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
           nodes.push(
             <sub
               key={`${keyPrefix}-sub-${keyCounter++}`}
-              className="text-[0.7em] font-semibold leading-none"
+              className="text-[0.72em] font-semibold leading-none"
             >
-              {sub}
+              {renderMathSegment(sub, `${keyPrefix}-sb-${keyCounter}`)}
             </sub>
           );
           i = closeIdx + 1;
@@ -357,7 +460,7 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
           nodes.push(
             <sub
               key={`${keyPrefix}-sub-${keyCounter++}`}
-              className="text-[0.7em] font-semibold leading-none"
+              className="text-[0.72em] font-semibold leading-none"
             >
               {m[1]}
             </sub>
@@ -377,21 +480,18 @@ function renderInlineMath(expr: string, keyPrefix: string): React.ReactNode[] {
 }
 
 function renderMathSegment(segment: string, keyPrefix: string): React.ReactNode[] {
-  // Scan for math '/' fractions that are NOT inside Russian units and NOT already handled
   const results: React.ReactNode[] = [];
   let cursor = 0;
   let chunkIdx = 0;
 
   while (cursor < segment.length) {
-    // Find next '/' at top or parenthesized level
     const slashIdx = segment.indexOf('/', cursor);
     if (slashIdx === -1) {
       results.push(...renderInlineMath(segment.slice(cursor), `${keyPrefix}-c${chunkIdx++}`));
       break;
     }
 
-    // Avoid splitting inside \frac or exponent braces like 2^(1/2)
-    // Check if slashIdx is inside ^(...) or ^{...}
+    // Avoid splitting inside ^(...) or ^{...}
     let insideExponent = false;
     let depth = 0;
     for (let k = slashIdx - 1; k >= cursor; k--) {
@@ -413,7 +513,6 @@ function renderMathSegment(segment: string, keyPrefix: string): React.ReactNode[
       const right = extractRightOperand(segment, slashIdx);
 
       if (left && right && left.start >= cursor) {
-        // Text before numerator
         if (left.start > cursor) {
           results.push(
             ...renderInlineMath(segment.slice(cursor, left.start), `${keyPrefix}-pre${chunkIdx++}`)
@@ -442,7 +541,6 @@ function renderMathSegment(segment: string, keyPrefix: string): React.ReactNode[
       }
     }
 
-    // Not a stacked fraction: emit up to and including '/' as inline math
     results.push(...renderInlineMath(segment.slice(cursor, slashIdx + 1), `${keyPrefix}-lit${chunkIdx++}`));
     cursor = slashIdx + 1;
   }
@@ -452,7 +550,7 @@ function renderMathSegment(segment: string, keyPrefix: string): React.ReactNode[
 
 export const MathText: React.FC<Props> = React.memo(({ text, className = '' }) => {
   const rendered = useMemo(() => {
-    const normalized = normalizeUnicodeScripts(text);
+    const normalized = normalizeMathInput(text);
     return renderMathSegment(normalized, 'mt');
   }, [text]);
 

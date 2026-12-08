@@ -114,6 +114,66 @@ const THEME_PALETTES: Record<
     isSciFi: false,
     accentLine: '#263140',
   },
+  bunker_entry: {
+    wallTop: '#17191C',
+    wallBottom: '#23272C',
+    floorTop: '#1C1F24',
+    floorBottom: '#0D0F12',
+    trim: '#4A3B22',
+    ambientGlow: 'rgba(245, 158, 11, 0.14)',
+    isSciFi: true,
+    accentLine: '#32373F',
+  },
+  bunker_comms: {
+    wallTop: '#0F171A',
+    wallBottom: '#18262B',
+    floorTop: '#131D21',
+    floorBottom: '#080D0F',
+    trim: '#2D4852',
+    ambientGlow: 'rgba(20, 184, 166, 0.15)',
+    isSciFi: true,
+    accentLine: '#22353D',
+  },
+  bunker_core: {
+    wallTop: '#1C1010',
+    wallBottom: '#2A1816',
+    floorTop: '#1E1312',
+    floorBottom: '#0D0707',
+    trim: '#5C2B22',
+    ambientGlow: 'rgba(239, 68, 68, 0.15)',
+    isSciFi: true,
+    accentLine: '#3B201C',
+  },
+  obs_dome: {
+    wallTop: '#091124',
+    wallBottom: '#122040',
+    floorTop: '#1A1512',
+    floorBottom: '#0D0A08',
+    trim: '#6E4B23',
+    ambientGlow: 'rgba(56, 189, 248, 0.15)',
+    isSciFi: false,
+    accentLine: '#22355E',
+  },
+  obs_archive: {
+    wallTop: '#131B24',
+    wallBottom: '#1E2936',
+    floorTop: '#211812',
+    floorBottom: '#0E0A07',
+    trim: '#664324',
+    ambientGlow: 'rgba(251, 191, 36, 0.15)',
+    isSciFi: false,
+    accentLine: '#2D3C4E',
+  },
+  obs_pendulum: {
+    wallTop: '#0D1719',
+    wallBottom: '#17272B',
+    floorTop: '#181410',
+    floorBottom: '#0A0806',
+    trim: '#5A4123',
+    ambientGlow: 'rgba(16, 185, 129, 0.14)',
+    isSciFi: false,
+    accentLine: '#233A3F',
+  },
 };
 
 function renderRealisticItemSvg(icon: EscapeItemIcon) {
@@ -296,13 +356,67 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
               <rect x="618" y="56" width="6" height="347" fill="#1E293B" />
 
               {/* Viewport Porthole / Window (Decoy) */}
-              {roomDef.theme !== 'station_lab' && (
+              {(roomDef.theme === 'station_airlock' || roomDef.theme === 'station_reactor') && (
                 <g>
                   <rect x="445" y="75" width="145" height="52" rx="8" fill="#020617" stroke="#334155" strokeWidth="4" />
                   <circle cx="475" cy="94" r="1.2" fill="#E2E8F0" opacity="0.8" />
                   <circle cx="515" cy="108" r="1" fill="#BAE6FD" opacity="0.6" />
                   <circle cx="555" cy="88" r="1.5" fill="#E2E8F0" opacity="0.7" />
                   <line x1="445" y1="101" x2="590" y2="101" stroke="#1E293B" strokeWidth="2" />
+                </g>
+              )}
+
+              {/* Concrete Bunker Structural Beams, Benches & Reactor Details */}
+              {roomDef.theme.startsWith('bunker_') && (
+                <g>
+                  <rect x="330" y="34" width="18" height="370" fill="rgba(0,0,0,0.28)" />
+                  <rect x="65" y="391" width="585" height="8" fill="#422006" opacity="0.65" />
+                  {roomDef.theme === 'bunker_entry' && (
+                    <g>
+                      {/* Conduit running from breaker box up to overhead pipe */}
+                      <rect x="184" y="56" width="8" height="60" fill="#18181B" />
+                      <rect x="148" y="68" width="12" height="48" fill="#27272A" />
+                      {/* Steel pallet & workbench under toolbox / scale */}
+                      <polygon points="78,448 282,448 296,472 64,472" fill="rgba(0,0,0,0.45)" />
+                      <rect x="78" y="424" width="204" height="16" rx="2" fill="#27272A" stroke="#52525B" strokeWidth="1.5" />
+                      <rect x="92" y="440" width="12" height="44" fill="#18181B" />
+                      <rect x="256" y="440" width="12" height="44" fill="#18181B" />
+                      {/* Recessed floor hatch perimeter ring */}
+                      <rect x="368" y="454" width="204" height="106" rx="4" fill="rgba(0,0,0,0.28)" stroke="#422006" strokeWidth="2" strokeDasharray="8 6" />
+                    </g>
+                  )}
+                  {roomDef.theme === 'bunker_comms' && (
+                    <g>
+                      {/* Radio operator console desk framing terminal + drawer */}
+                      <polygon points="88,488 334,488 348,512 72,512" fill="rgba(0,0,0,0.48)" />
+                      <rect x="96" y="320" width="228" height="16" rx="2" fill="#1E293B" stroke="#475569" strokeWidth="1.5" />
+                      <rect x="104" y="336" width="12" height="156" fill="#0F172A" />
+                      <rect x="302" y="336" width="12" height="156" fill="#0F172A" />
+                      {/* Antenna conduit cables from wall cabinet */}
+                      <line x1="160" y1="60" x2="160" y2="90" stroke="#0F172A" strokeWidth="6" />
+                      {/* Wall rail behind sliding blueprint panel */}
+                      <rect x="352" y="95" width="240" height="6" rx="2" fill="#334155" />
+                      {/* Optical workbench under laser router */}
+                      <rect x="348" y="420" width="248" height="14" rx="2" fill="#1E293B" stroke="#475569" strokeWidth="1.5" />
+                      <rect x="362" y="434" width="10" height="62" fill="#0F172A" />
+                      <rect x="572" y="434" width="10" height="62" fill="#0F172A" />
+                    </g>
+                  )}
+                  {roomDef.theme === 'bunker_core' && (
+                    <g>
+                      {/* Reactor core containment tower & cooling pipes */}
+                      <rect x="502" y="68" width="126" height="275" rx="8" fill="#190E0E" stroke="#7F1D1D" strokeWidth="2" opacity="0.85" />
+                      <rect x="578" y="56" width="18" height="348" fill="#2A1816" stroke="#5C2B22" strokeWidth="1.5" />
+                      <circle cx="565" cy="182" r="36" fill="rgba(239,68,68,0.14)" stroke="#DC2626" strokeWidth="1.5" strokeDasharray="4 4" />
+                      <circle cx="565" cy="182" r="20" fill="rgba(245,158,11,0.12)" stroke="#F59E0B" strokeWidth="1" />
+                      {/* Left engineering pedestal for tablet */}
+                      <rect x="92" y="420" width="208" height="14" rx="2" fill="#271917" stroke="#5C2B22" strokeWidth="1.5" />
+                      <rect x="184" y="434" width="22" height="58" fill="#1C1010" />
+                      {/* Concrete alcove plinth under armored safe */}
+                      <rect x="346" y="264" width="206" height="162" rx="4" fill="rgba(0,0,0,0.32)" stroke="#451A1A" strokeWidth="2" />
+                      <rect x="346" y="414" width="206" height="14" rx="2" fill="#2A1816" />
+                    </g>
+                  )}
                 </g>
               )}
 
@@ -349,7 +463,7 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
             </g>
           ) : (
             <g>
-              {/* CLASSIC ARCHIVE / VAULT ARCHITECTURAL PROPS */}
+              {/* CLASSIC ARCHIVE / OBSERVATORY ARCHITECTURAL PROPS */}
               <polygon points="350,30 650,30 790,415 210,415" fill={`url(#cone-${roomDef.id})`} />
               {/* Brass Chandelier */}
               <line x1="500" y1="0" x2="500" y2="24" stroke="#78350F" strokeWidth="4" />
@@ -365,6 +479,70 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
               {/* Decorative Woven Carpet on Floor */}
               <polygon points="180,455 820,455 880,595 120,595" fill="rgba(127, 29, 29, 0.28)" stroke="rgba(217,119,6,0.22)" strokeWidth="2" />
               <polygon points="210,468 790,468 835,580 165,580" fill="none" stroke="rgba(251,191,36,0.14)" strokeWidth="1.5" />
+
+              {/* Observatory Starry Dome Arch, Telescope & Pendulum Scenery */}
+              {roomDef.theme === 'obs_dome' && (
+                <g>
+                  <path d="M350 34 A150 96 0 0 1 650 34" fill="#030712" stroke="#475569" strokeWidth="3" />
+                  <circle cx="420" cy="68" r="1.5" fill="#BAE6FD" opacity="0.85" />
+                  <circle cx="468" cy="48" r="2" fill="#FDE68A" opacity="0.95" />
+                  <circle cx="520" cy="62" r="1.6" fill="#E2E8F0" opacity="0.8" />
+                  <circle cx="578" cy="54" r="1.8" fill="#BAE6FD" opacity="0.8" />
+                  <line x1="420" y1="68" x2="468" y2="48" stroke="#38BDF8" strokeOpacity="0.25" strokeWidth="1" />
+                  <line x1="468" y1="48" x2="520" y2="62" stroke="#38BDF8" strokeOpacity="0.25" strokeWidth="1" />
+                  {/* Classic Brass Telescope Barrel Silhoutte (Decoy) */}
+                  <g opacity="0.55">
+                    <line x1="560" y1="276" x2="625" y2="108" stroke="#D97706" strokeWidth="14" strokeLinecap="round" />
+                    <line x1="560" y1="276" x2="625" y2="108" stroke="#1E3A5F" strokeWidth="9" strokeLinecap="round" />
+                    <line x1="582" y1="220" x2="582" y2="395" stroke="#475569" strokeWidth="8" />
+                    <rect x="558" y="390" width="48" height="14" rx="2" fill="#334155" />
+                  </g>
+                  {/* Astronomer's left cabinet desk framing protractor & drawer */}
+                  <polygon points="88,548 312,548 326,574 74,574" fill="rgba(0,0,0,0.42)" />
+                  <rect x="96" y="420" width="212" height="16" rx="2" fill="#4A2C1A" stroke="#6E442B" strokeWidth="1.5" />
+                  <rect x="104" y="436" width="12" height="114" fill="#2A1810" />
+                  <rect x="288" y="436" width="12" height="114" fill="#2A1810" />
+                  {/* Optical bench under mirror collimator */}
+                  <rect x="342" y="422" width="246" height="14" rx="2" fill="#3D2415" stroke="#6E442B" strokeWidth="1.5" />
+                  <rect x="358" y="436" width="10" height="72" fill="#2A1810" />
+                  <rect x="562" y="436" width="10" height="72" fill="#2A1810" />
+                </g>
+              )}
+
+              {roomDef.theme === 'obs_archive' && (
+                <g>
+                  {/* Ornate clock wall surround */}
+                  <rect x="378" y="90" width="144" height="118" rx="8" fill="rgba(69,26,3,0.35)" stroke="#78350F" strokeWidth="2" />
+                  {/* Walnut reading desk under ledger + decoy book stack */}
+                  <polygon points="325,526 580,526 598,554 308,554" fill="rgba(0,0,0,0.42)" />
+                  <rect x="330" y="446" width="244" height="16" rx="2" fill="#4A2C1A" stroke="#6E442B" strokeWidth="1.5" />
+                  <rect x="348" y="462" width="12" height="72" fill="#2A1810" />
+                  <rect x="544" y="462" width="12" height="72" fill="#2A1810" />
+                  <rect x="528" y="430" width="32" height="16" rx="1" fill="#7F1D1D" stroke="#450A0A" strokeWidth="1" />
+                  <rect x="532" y="420" width="26" height="10" rx="1" fill="#1E3A8A" />
+                </g>
+              )}
+
+              {roomDef.theme === 'obs_pendulum' && (
+                <g>
+                  {/* Dramatic Foucault Pendulum + Floor Compass Rose */}
+                  <circle cx="578" cy="36" r="6" fill="#D97706" />
+                  <line x1="578" y1="36" x2="606" y2="334" stroke="#D97706" strokeWidth="2.2" opacity="0.75" />
+                  <circle cx="606" cy="340" r="15" fill="#B45309" stroke="#FDE68A" strokeWidth="1.8" opacity="0.9" />
+                  <ellipse cx="606" cy="488" rx="68" ry="15" fill="rgba(16,185,129,0.06)" stroke="rgba(251,191,36,0.35)" strokeWidth="2" />
+                  <ellipse cx="606" cy="488" rx="34" ry="8" fill="none" stroke="rgba(251,191,36,0.22)" strokeWidth="1" />
+                  {/* Wall shelf under casket */}
+                  <rect x="96" y="220" width="196" height="10" rx="2" fill="#4A2C1A" stroke="#6E442B" strokeWidth="1.5" />
+                  <polygon points="114,230 128,230 114,248" fill="#2A1810" />
+                  <polygon points="274,230 260,230 274,248" fill="#2A1810" />
+                  {/* Bench under balance scale */}
+                  <rect x="98" y="440" width="204" height="14" rx="2" fill="#4A2C1A" stroke="#6E442B" strokeWidth="1.5" />
+                  <rect x="112" y="454" width="10" height="48" fill="#2A1810" />
+                  <rect x="278" y="454" width="10" height="48" fill="#2A1810" />
+                  {/* Cabinet housing brass safe */}
+                  <rect x="356" y="314" width="198" height="162" rx="4" fill="rgba(28,20,14,0.65)" stroke="#6E442B" strokeWidth="2" />
+                </g>
+              )}
 
               {/* Decorative Writing Desk Structure (for Study & Drafting) */}
               {(roomDef.theme === 'cipher_study' || roomDef.theme === 'cipher_drafting') && (
@@ -712,11 +890,23 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
                   </div>
                 )}
 
-                {/* Brass Plaque / Protractor / Blueprint / Ledger / Pipe Tag */}
-                {(prop === 'plaque' || prop === 'pipe_tag') && (
+                {/* Brass Plaque / Industrial Pipe Valve Tag */}
+                {prop === 'plaque' && (
                   <div className="w-14 h-9 rounded-xs bg-gradient-to-br from-slate-600 to-slate-800 border border-slate-400/50 shadow flex flex-col items-center justify-center px-1.5">
                     <div className="w-full h-0.5 bg-slate-300/35 mb-1" />
                     <div className="w-3/4 h-0.5 bg-slate-300/25" />
+                  </div>
+                )}
+
+                {prop === 'pipe_tag' && (
+                  <div className="relative w-16 h-10 rounded-xs bg-gradient-to-br from-amber-800 to-amber-950 border border-amber-500/60 shadow-md flex items-center justify-between px-2">
+                    <div className="w-3.5 h-3.5 rounded-full border-2 border-amber-400/80 flex items-center justify-center">
+                      <div className="w-1 h-1 rounded-full bg-amber-300" />
+                    </div>
+                    <div className="flex-1 ml-1.5 space-y-1">
+                      <div className="h-0.5 w-full bg-amber-200/45" />
+                      <div className="h-0.5 w-2/3 bg-amber-200/30" />
+                    </div>
                   </div>
                 )}
 
@@ -941,23 +1131,35 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
                 </div>
               )}
 
-              {/* LID CONTAINER (Briefcase / Casket — subtle latch, no glowing badges) */}
+              {/* LID CONTAINER (Toolbox / Briefcase / Casket — subtle latch, no glowing badges) */}
               {obj.animation === 'lid' && (
                 <div className="relative w-full h-full flex flex-col justify-end">
                   <div
                     className={`relative w-full h-[76%] rounded border-2 flex items-center justify-center ${
                       prop === 'casket'
                         ? 'bg-[#3D2516] border-amber-700/70'
-                        : 'bg-stone-800 border-stone-600'
+                        : prop === 'toolbox'
+                          ? 'bg-gradient-to-b from-slate-700 to-slate-800 border-slate-500'
+                          : 'bg-stone-800 border-stone-600'
                     }`}
                   >
-                    {/* Subtle brass clasp */}
-                    <div className="w-4 h-2.5 rounded-xs bg-amber-700/80 border border-amber-500/40" />
+                    {/* Subtle clasp / industrial bolts */}
+                    {prop === 'toolbox' ? (
+                      <div className="flex items-center justify-between w-full px-3">
+                        <span className="w-2.5 h-3 rounded-xs bg-amber-600/80 border border-amber-400/40" />
+                        <span className="h-1 w-8 rounded-full bg-slate-500/60" />
+                        <span className="w-2.5 h-3 rounded-xs bg-amber-600/80 border border-amber-400/40" />
+                      </div>
+                    ) : (
+                      <div className="w-4 h-2.5 rounded-xs bg-amber-700/80 border border-amber-500/40" />
+                    )}
                     <div
                       className={`absolute -top-2 inset-x-0 h-3 rounded-t border-2 transition-transform duration-500 origin-top ${
                         prop === 'casket'
                           ? 'bg-[#4E301D] border-amber-700/70'
-                          : 'bg-stone-700 border-stone-600'
+                          : prop === 'toolbox'
+                            ? 'bg-slate-600 border-slate-500'
+                            : 'bg-stone-700 border-stone-600'
                       } ${isOpened ? '-translate-y-4 -rotate-6 opacity-80' : 'translate-y-0'}`}
                     />
                   </div>

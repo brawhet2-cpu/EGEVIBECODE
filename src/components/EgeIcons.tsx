@@ -23,6 +23,9 @@ import {
   BookOpen,
   Orbit,
   KeyRound,
+  Bomb,
+  ShieldAlert,
+  Telescope,
 } from 'lucide-react';
 import { GameMode } from '../shared/types';
 
@@ -51,6 +54,9 @@ export const GAME_MODE_ICONS: Record<GameMode, React.ReactNode> = {
   draw_guess: <Pencil className="w-5 h-5" />,
   draw_custom: <PenTool className="w-5 h-5" />,
   word_guess: <BookOpen className="w-5 h-5" />,
+  bomb_defusal: <Bomb className="w-5 h-5" />,
   quest_station: <Orbit className="w-5 h-5" />,
   quest_cipher: <KeyRound className="w-5 h-5" />,
+  quest_bunker: <ShieldAlert className="w-5 h-5" />,
+  quest_observatory: <Telescope className="w-5 h-5" />,
 };

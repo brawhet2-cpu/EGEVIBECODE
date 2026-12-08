@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import { X, PlusCircle, ArrowRight, ArrowLeft, User, Sparkles } from 'lucide-react';
 import { ANIMAL_CHARACTERS, AnimalId } from '../shared/animals';
-import { AccentColor, GameMode, RoomSettings } from '../shared/types';
-import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
+import { AccentColor, GameMode, RoomSettings, isQuestMode } from '../shared/types';
+import {
+  ACCENT_TOKENS,
+  COMPETITIVE_MODE_ORDER,
+  GAME_MODES_META,
+  QUEST_MODE_ORDER,
+} from '../utils/theme';
 import {
   DEFAULT_ROOM_SETTINGS,
   RoomSettingsEditor,
@@ -24,19 +29,6 @@ interface Props {
   connecting: boolean;
 }
 
-const MODE_ORDER: GameMode[] = [
-  'speed_quiz',
-  'sync_blitz',
-  'open_duel',
-  'survival_knockout',
-  'true_false_blitz',
-  'draw_guess',
-  'draw_custom',
-  'word_guess',
-  'quest_station',
-  'quest_cipher',
-];
-
 export const CreateRoomModal: React.FC<Props> = ({
   initialSettings,
   skipModePicker = false,
@@ -51,16 +43,21 @@ export const CreateRoomModal: React.FC<Props> = ({
   const [playerAnimal, setPlayerAnimal] = useState<AnimalId>('fox');
   const [settings, setSettings] = useState<RoomSettings>(() => {
     const base = { ...DEFAULT_ROOM_SETTINGS, ...initialSettings };
-    if (
-      (base.mode === 'quest_station' || base.mode === 'quest_cipher') &&
-      initialSettings?.roundsCount === undefined
-    ) {
+    if (isQuestMode(base.mode) && initialSettings?.roundsCount === undefined) {
       base.correctPoints = 15;
       base.wrongPenalty = -5;
       base.timeoutPenalty = -5;
       base.roundsCount = 3;
       base.timePerRoundSec = 180;
       base.questLives = 3;
+      base.hideLiveLeaderboard = false;
+    } else if (base.mode === 'bomb_defusal' && initialSettings?.roundsCount === undefined) {
+      base.correctPoints = 10;
+      base.wrongPenalty = -3;
+      base.timeoutPenalty = -5;
+      base.roundsCount = 3;
+      base.timePerRoundSec = 120;
+      base.bombStrikes = 3;
       base.hideLiveLeaderboard = false;
     }
     return base;
@@ -114,7 +111,15 @@ export const CreateRoomModal: React.FC<Props> = ({
       patch.roundsCount = 6;
       patch.timePerRoundSec = 60;
       patch.hideLiveLeaderboard = true;
-    } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+    } else if (mode === 'bomb_defusal') {
+      patch.correctPoints = 10;
+      patch.wrongPenalty = -3;
+      patch.timeoutPenalty = -5;
+      patch.roundsCount = 3;
+      patch.timePerRoundSec = 120;
+      patch.bombStrikes = 3;
+      patch.hideLiveLeaderboard = false;
+    } else if (isQuestMode(mode)) {
       patch.correctPoints = 15;
       patch.wrongPenalty = -5;
       patch.timeoutPenalty = -5;
@@ -149,16 +154,16 @@ export const CreateRoomModal: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 overflow-y-auto animate-modal-backdrop">
-      {/* Clean Crisp Rectangular Mode Grid Expansion (No Balls/Bubbles) */}
+      {/* Clean Crisp Rectangular Mode Grid Expansion (Separated Modes & Quests) */}
       {phase === 'pick_mode' && (
-        <div className="relative w-full max-w-6xl py-6 flex flex-col items-center animate-modal-pop">
-          <div className="w-full flex items-center justify-between mb-6 px-2">
+        <div className="relative w-full max-w-6xl py-6 flex flex-col items-stretch animate-modal-pop max-h-[94vh] overflow-y-auto px-1">
+          <div className="w-full flex items-center justify-between mb-5 px-1">
             <div className="text-white">
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold">
-                Выберите режим игры
+                Создать комнату
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                Нажмите на карточку режима, чтобы настроить темы и параметры комнаты
+                Выберите соревновательный режим или командный point-and-click квест
               </p>
             </div>
 
@@ -172,41 +177,90 @@ export const CreateRoomModal: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 w-full items-stretch justify-items-center">
-            {MODE_ORDER.map((modeKey) => {
-              const meta = GAME_MODES_META[modeKey];
-              const token = ACCENT_TOKENS[meta.accent];
+          <div className="space-y-6">
+            <div>
+              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-blue-300 mb-2.5 px-1">
+                Игровые режимы ({COMPETITIVE_MODE_ORDER.length})
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full">
+                {COMPETITIVE_MODE_ORDER.map((modeKey) => {
+                  const meta = GAME_MODES_META[modeKey];
+                  const token = ACCENT_TOKENS[meta.accent];
 
-              return (
-                <button
-                  key={modeKey}
-                  type="button"
-                  onClick={() => handleModeCardClick(modeKey)}
-                  className={`w-full h-full min-h-[195px] rounded-2xl border border-slate-300 border-b-2 shadow-lg flex flex-col items-start justify-start text-left cursor-pointer relative overflow-hidden transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98] ${token.cardGradient}`}
-                >
-                  <div className={`h-2 w-full ${token.bg}`} />
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none select-none absolute -bottom-3 right-3 font-display text-7xl font-black opacity-[0.07] ${token.text}`}
-                  >
-                    {meta.mathGlyph}
-                  </span>
-                  <div className="p-5 flex-1 flex flex-col relative z-10">
-                    <div
-                      className={`w-11 h-11 rounded-xl flex items-center justify-center mb-3.5 ${token.bg} text-white shadow-sm shrink-0`}
+                  return (
+                    <button
+                      key={modeKey}
+                      type="button"
+                      onClick={() => handleModeCardClick(modeKey)}
+                      className={`w-full min-h-[168px] rounded-2xl border border-slate-300 border-b-2 shadow-lg flex flex-col items-start justify-start text-left cursor-pointer relative overflow-hidden transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98] ${token.cardGradient}`}
                     >
-                      {GAME_MODE_ICONS[modeKey]}
-                    </div>
-                    <h3 className="font-display text-lg font-extrabold text-slate-900">
-                      {meta.title}
-                    </h3>
-                    <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                      {meta.description}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
+                      <div className={`h-2 w-full ${token.bg}`} />
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none select-none absolute -bottom-3 right-3 font-display text-7xl font-black opacity-[0.07] ${token.text}`}
+                      >
+                        {meta.mathGlyph}
+                      </span>
+                      <div className="p-4 sm:p-5 flex-1 flex flex-col relative z-10">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${token.bg} text-white shadow-sm shrink-0`}
+                        >
+                          {GAME_MODE_ICONS[modeKey]}
+                        </div>
+                        <h3 className="font-display text-base sm:text-lg font-extrabold text-slate-900">
+                          {meta.title}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                          {meta.description}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-800">
+              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-2.5 px-1">
+                Интерактивные квесты · Escape Room ({QUEST_MODE_ORDER.length})
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full">
+                {QUEST_MODE_ORDER.map((modeKey) => {
+                  const meta = GAME_MODES_META[modeKey];
+                  const token = ACCENT_TOKENS[meta.accent];
+
+                  return (
+                    <button
+                      key={modeKey}
+                      type="button"
+                      onClick={() => handleModeCardClick(modeKey)}
+                      className="w-full min-h-[168px] rounded-2xl border border-slate-700 bg-slate-900 hover:border-amber-400/80 shadow-lg flex flex-col items-start justify-start text-left cursor-pointer relative overflow-hidden transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98]"
+                    >
+                      <div className={`h-2 w-full ${token.bg}`} />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none select-none absolute -bottom-3 right-3 font-display text-7xl font-black opacity-[0.07] text-amber-300"
+                      >
+                        {meta.mathGlyph}
+                      </span>
+                      <div className="p-4 sm:p-5 flex-1 flex flex-col relative z-10">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${token.bg} text-white shadow-sm shrink-0`}
+                        >
+                          {GAME_MODE_ICONS[modeKey]}
+                        </div>
+                        <h3 className="font-display text-base font-extrabold text-white">
+                          {meta.title}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-300 leading-relaxed">
+                          {meta.description}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}

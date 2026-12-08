@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Volume2, VolumeX, LogOut } from 'lucide-react';
-import { RoomSettings } from './shared/types';
+import { RoomSettings, isQuestMode } from './shared/types';
 import { useRoomSocket } from './hooks/useRoomSocket';
 import { HomeView } from './components/HomeView';
 import { CreateRoomModal } from './components/CreateRoomModal';
@@ -19,6 +19,7 @@ import { WordGuessView } from './components/modes/WordGuessView';
 import { SurvivalView } from './components/modes/SurvivalView';
 import { TrueFalseView } from './components/modes/TrueFalseView';
 import { EscapeRoomView } from './components/modes/EscapeRoomView';
+import { BombDefusalView } from './components/modes/BombDefusalView';
 import { soundEngine } from './utils/sound';
 import { ACCENT_TOKENS, GAME_MODES_META } from './utils/theme';
 
@@ -288,8 +289,7 @@ export default function App() {
                 />
               )}
 
-              {(room.settings.mode === 'quest_station' ||
-                room.settings.mode === 'quest_cipher') && (
+              {isQuestMode(room.settings.mode) && (
                 <EscapeRoomView
                   room={room}
                   me={me}
@@ -309,6 +309,21 @@ export default function App() {
                   onForceLock={(lockObjectId) =>
                     send('escape:lock_force', { lockObjectId })
                   }
+                  onAnswerAlarm={(choice) =>
+                    send('escape:alarm_answer', { choice })
+                  }
+                />
+              )}
+
+              {room.settings.mode === 'bomb_defusal' && (
+                <BombDefusalView
+                  room={room}
+                  me={me}
+                  onSelectModule={(index) => send('bomb:select_module', { index })}
+                  onAction={(moduleId, actionId) =>
+                    send('bomb:action', { moduleId, actionId })
+                  }
+                  onSendChat={(text) => send('chat:send', { text })}
                 />
               )}
             </div>

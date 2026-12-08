@@ -17,14 +17,24 @@ import {
   shuffleArray,
 } from './src/shared/egeData';
 import { ANIMAL_CHARACTERS, AnimalId } from './src/shared/animals';
-import { getEscapeRooms } from './src/shared/escapeRoomData';
+import {
+  ESCAPE_ALARM_POOL,
+  EscapeAlarmTemplate,
+  getEscapeRooms,
+} from './src/shared/escapeRoomData';
+import {
+  BombModuleTemplate,
+  selectBombModulesForRound,
+} from './src/shared/bombData';
 import {
   AccentColor,
+  BombStatePublic,
   ChatGuessMessage,
   DrawPromptItem,
   DrawStroke,
   EgeQuestion,
   EscapeActionFeedback,
+  EscapeAlarmPublic,
   EscapeInventoryItem,
   EscapeRoomDefinition,
   EscapeRoomPublic,
@@ -36,6 +46,7 @@ import {
   RoundRevealInfo,
   TrueFalseItem,
   WordGuessItem,
+  isQuestMode,
 } from './src/shared/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -51,8 +62,11 @@ const ALLOWED_MODES: GameMode[] = [
   'draw_guess',
   'draw_custom',
   'word_guess',
+  'bomb_defusal',
   'quest_station',
   'quest_cipher',
+  'quest_bunker',
+  'quest_observatory',
 ];
 
 interface InternalPlayer extends PlayerPublicState {
@@ -87,8 +101,23 @@ interface InternalRoom {
   escapeNoteDrafts: Map<string, string>;
   escapeLockVotes: Map<string, Map<string, string>>;
   escapeLastAction: EscapeActionFeedback | null;
+  escapeAlarm: (EscapeAlarmTemplate & { triggeredAt: number; endsAt: number }) | null;
+  escapeAlarmRemainingMs: number;
+  escapeAlarmsFiredThisRoom: number;
+  usedAlarmIds: Set<string>;
   questLivesLeft: number;
   questOutcome: 'active' | 'victory' | 'failed' | null;
+  // Bomb Defusal Co-op state
+  usedBombModuleIds: Set<string>;
+  bombExpertId: string | null;
+  bombModules: BombModuleTemplate[];
+  bombDefusedIds: Set<string>;
+  bombFailedCounts: Map<string, number>;
+  bombActiveModuleIndex: number;
+  bombStrikesLeft: number;
+  bombLastActionText: string | null;
+  bombLastActionTone: 'info' | 'success' | 'error' | null;
+  bombOutcome: 'active' | 'defused' | 'exploded' | null;
   // Draw state
   drawerId: string | null;
   drawChoiceOptions: DrawPromptItem[];
@@ -106,6 +135,7 @@ interface InternalRoom {
   roundTimer: NodeJS.Timeout | null;
   hintTimer: NodeJS.Timeout | null;
   revealTimer: NodeJS.Timeout | null;
+  alarmTimer: NodeJS.Timeout | null;
   createdAt: number;
 }
 
@@ -190,15 +220,16 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     return Math.min(max, Math.max(min, val));
   };
 
-  const isQuestMode = mode === 'quest_station' || mode === 'quest_cipher';
-  const defaultCorrect = isQuestMode
+  const questActive = isQuestMode(mode);
+  const isBomb = mode === 'bomb_defusal';
+  const defaultCorrect = questActive || isBomb
     ? 15
     : mode === 'open_duel'
       ? 1
       : mode === 'true_false_blitz'
         ? 5
         : 10;
-  const defaultWrong = isQuestMode ? -5 : mode === 'open_duel' ? -1 : 0;
+  const defaultWrong = questActive || isBomb ? -5 : mode === 'open_duel' ? -1 : 0;
   const defaultHideBoard =
     mode === 'sync_blitz' ||
     mode === 'draw_guess' ||
@@ -206,7 +237,7 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     mode === 'word_guess';
 
   const rawWrong = clamp(raw?.wrongPenalty, -50, 0, defaultWrong);
-  const rawTimeout = clamp(raw?.timeoutPenalty, -50, 0, isQuestMode ? -5 : 0);
+  const rawTimeout = clamp(raw?.timeoutPenalty, -50, 0, questActive || isBomb ? -5 : 0);
 
   return {
     mode,
@@ -222,12 +253,16 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
         : typeof raw?.includeTheory === 'boolean'
           ? raw.includeTheory
           : true,
-    roundsCount: isQuestMode ? clamp(raw?.roundsCount, 1, 3, 3) : clamp(raw?.roundsCount, 3, 25, 8),
+    roundsCount: questActive
+      ? clamp(raw?.roundsCount, 1, 3, 3)
+      : isBomb
+        ? clamp(raw?.roundsCount, 1, 5, 3)
+        : clamp(raw?.roundsCount, 3, 25, 8),
     timePerRoundSec: clamp(
       raw?.timePerRoundSec,
       10,
       300,
-      mode === 'true_false_blitz' ? 20 : isQuestMode ? 180 : 60
+      mode === 'true_false_blitz' ? 20 : questActive ? 180 : isBomb ? 120 : 60
     ),
     totalTimeSec: clamp(raw?.totalTimeSec, 60, 1200, 180),
     perQuestionTimerEnabled: Boolean(raw?.perQuestionTimerEnabled),
@@ -244,6 +279,7 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     cooldownAfterWrongSec: clamp(raw?.cooldownAfterWrongSec, 0, 10, 3),
     survivalLives: Math.round(clamp(raw?.survivalLives, 1, 5, 3)),
     questLives: Math.round(clamp(raw?.questLives, 1, 5, 3)),
+    bombStrikes: Math.round(clamp(raw?.bombStrikes, 1, 5, 3)),
     drawCategory:
       raw?.drawCategory === 'geometry' || raw?.drawCategory === 'algebra'
         ? raw.drawCategory
@@ -273,6 +309,10 @@ function clearRoomTimers(room: InternalRoom) {
   if (room.revealTimer) {
     clearTimeout(room.revealTimer);
     room.revealTimer = null;
+  }
+  if (room.alarmTimer) {
+    clearTimeout(room.alarmTimer);
+    room.alarmTimer = null;
   }
 }
 
@@ -342,7 +382,7 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
           topicLabel: tf.topicLabel,
         };
       }
-    } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+    } else if (isQuestMode(mode)) {
       const er = room.escapeRooms[room.currentRound];
       if (er) {
         escapeRoomPublic = {
@@ -388,6 +428,55 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
         };
       }
     }
+  }
+
+  let escapeAlarmPublic: EscapeAlarmPublic | null = null;
+  if (isQuestMode(mode) && !isHiddenBeforeStart && room.escapeAlarm) {
+    escapeAlarmPublic = {
+      id: room.escapeAlarm.id,
+      title: room.escapeAlarm.title,
+      prompt: room.escapeAlarm.prompt,
+      options: room.escapeAlarm.options,
+      triggeredAt: room.escapeAlarm.triggeredAt,
+      endsAt: room.escapeAlarm.endsAt,
+    };
+  }
+
+  let bombStatePublic: BombStatePublic | null = null;
+  if (mode === 'bomb_defusal' && !isHiddenBeforeStart) {
+    const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
+    const isExpert = viewerId === room.bombExpertId;
+    const hideMathFromExpert = isExpert && connectedCount >= 2 && room.status === 'playing';
+    bombStatePublic = {
+      bombExpertId: room.bombExpertId,
+      strikesLeft: room.bombStrikesLeft,
+      maxStrikes: room.settings.bombStrikes,
+      activeModuleIndex: room.bombActiveModuleIndex,
+      modules: room.bombModules.map((m) => ({
+        id: m.id,
+        type: m.type,
+        serialTag: m.serialTag,
+        title: m.title,
+        mathPrompt: hideMathFromExpert
+          ? 'Условия задачи скрыты от эксперта — узнайте числовой ответ у сапёров у бомбы.'
+          : m.mathPrompt,
+        actions: m.actions,
+        defused: room.bombDefusedIds.has(m.id),
+        failedAttempts: room.bombFailedCounts.get(m.id) || 0,
+      })),
+      manual: isExpert
+        ? room.bombModules.map((m) => ({
+            moduleId: m.id,
+            type: m.type,
+            serialTag: m.serialTag,
+            title: m.title,
+            rules: m.manualRules,
+          }))
+        : null,
+      lastActionText: room.bombLastActionText,
+      lastActionTone: room.bombLastActionTone,
+      outcome: room.bombOutcome,
+    };
   }
 
   let drawMaskedWord: string | null = null;
@@ -480,9 +569,11 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
     escapeNoteDrafts,
     escapeLockVotes,
     escapeLastAction: room.escapeLastAction,
+    escapeAlarm: escapeAlarmPublic,
     questLivesLeft: room.questLivesLeft,
     questMaxLives: room.settings.questLives,
     questOutcome: room.questOutcome,
+    bombState: bombStatePublic,
     drawerId: room.drawerId,
     drawCategoryLabel,
     drawMaskedWord,
@@ -592,6 +683,96 @@ function activateDrawRound(room: InternalRoom, prompt: DrawPromptItem) {
   broadcastRoomState(room);
 }
 
+function scheduleNextEscapeAlarm(room: InternalRoom, delayMs: number) {
+  if (room.alarmTimer) {
+    clearTimeout(room.alarmTimer);
+    room.alarmTimer = null;
+  }
+  if (!isQuestMode(room.settings.mode)) return;
+  if (room.status !== 'playing') return;
+  if (room.escapeAlarm || room.escapeAlarmsFiredThisRoom >= 2) return;
+
+  room.alarmTimer = setTimeout(() => {
+    room.alarmTimer = null;
+    triggerEscapeAlarm(room);
+  }, delayMs);
+}
+
+function triggerEscapeAlarm(room: InternalRoom) {
+  if (!isQuestMode(room.settings.mode) || room.status !== 'playing' || room.escapeAlarm) {
+    return;
+  }
+  const freshPool = ESCAPE_ALARM_POOL.filter((a) => !room.usedAlarmIds.has(a.id));
+  const pool = freshPool.length > 0 ? freshPool : ESCAPE_ALARM_POOL;
+  if (freshPool.length === 0) {
+    room.usedAlarmIds.clear();
+  }
+  const picked = pool[crypto.randomInt(0, pool.length)];
+  room.usedAlarmIds.add(picked.id);
+
+  const now = Date.now();
+  const alarmDurationMs = 28000;
+  room.escapeAlarmsFiredThisRoom += 1;
+  room.escapeAlarm = {
+    ...picked,
+    triggeredAt: now,
+    endsAt: now + alarmDurationMs,
+  };
+  room.escapeAlarmRemainingMs = alarmDurationMs;
+
+  addSystemMessage(
+    room,
+    `🚨 ТРЕВОГА: ${picked.title} Решите задачу за 28 секунд, иначе отряд потеряет жизнь!`
+  );
+
+  if (room.alarmTimer) {
+    clearTimeout(room.alarmTimer);
+  }
+  room.alarmTimer = setTimeout(() => {
+    room.alarmTimer = null;
+    handleEscapeAlarmTimeout(room);
+  }, alarmDurationMs);
+
+  broadcastRoomState(room);
+}
+
+function handleEscapeAlarmTimeout(room: InternalRoom) {
+  if (room.status !== 'playing' || !room.escapeAlarm) return;
+  const expiredTitle = room.escapeAlarm.title;
+  room.escapeAlarm = null;
+  room.escapeAlarmRemainingMs = 0;
+  room.questLivesLeft = Math.max(0, room.questLivesLeft - 1);
+
+  if (room.questLivesLeft <= 0) {
+    room.escapeActiveObjectId = null;
+    room.questOutcome = 'failed';
+    room.escapeLastAction = {
+      id: generateId('act'),
+      text: `Тревога «${expiredTitle}» не обезврежена! Все жизни отряда исчерпаны.`,
+      tone: 'error',
+      timestamp: Date.now(),
+    };
+    addSystemMessage(room, '☠️ Аварийная тревога не была снята вовремя — жизни закончились!');
+    finishMatch(room);
+    return;
+  }
+
+  room.escapeLastAction = {
+    id: generateId('act'),
+    text: `Тревога «${expiredTitle}» провалена! −1 жизнь (осталось ❤️ ${room.questLivesLeft}).`,
+    tone: 'error',
+    timestamp: Date.now(),
+  };
+  addSystemMessage(
+    room,
+    `💥 Тревога «${expiredTitle}» не отключена вовремя! −1 жизнь (осталось ❤️ ${room.questLivesLeft}).`
+  );
+  if (room.escapeAlarmsFiredThisRoom < 2) {
+    scheduleNextEscapeAlarm(room, 32000);
+  }
+  broadcastRoomState(room);
+}
+
 function startMatch(room: InternalRoom) {
   clearRoomTimers(room);
 
@@ -628,8 +809,20 @@ function startMatch(room: InternalRoom) {
   room.escapeNoteDrafts = new Map();
   room.escapeLockVotes = new Map();
   room.escapeLastAction = null;
+  room.escapeAlarm = null;
+  room.escapeAlarmRemainingMs = 0;
+  room.escapeAlarmsFiredThisRoom = 0;
   room.questLivesLeft = room.settings.questLives;
   room.questOutcome = null;
+  room.bombExpertId = null;
+  room.bombModules = [];
+  room.bombDefusedIds = new Set();
+  room.bombFailedCounts = new Map();
+  room.bombActiveModuleIndex = 0;
+  room.bombStrikesLeft = room.settings.bombStrikes;
+  room.bombLastActionText = null;
+  room.bombLastActionTone = null;
+  room.bombOutcome = null;
 
   const mode = room.settings.mode;
   if (
@@ -685,12 +878,14 @@ function startMatch(room: InternalRoom) {
     }
     room.wordItems = items.slice(0, room.settings.roundsCount);
     room.totalRounds = room.wordItems.length;
-  } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+  } else if (isQuestMode(mode)) {
     const roomsList = getEscapeRooms(mode);
     const roomLimit = Math.min(roomsList.length, Math.max(1, room.settings.roundsCount));
     room.escapeRooms = roomsList.slice(0, roomLimit);
     room.questOutcome = 'active';
     room.totalRounds = room.escapeRooms.length;
+  } else if (mode === 'bomb_defusal') {
+    room.totalRounds = room.settings.roundsCount;
   }
 
   room.status = 'countdown';
@@ -700,9 +895,11 @@ function startMatch(room: InternalRoom) {
 
   addSystemMessage(
     room,
-    mode === 'quest_station' || mode === 'quest_cipher'
+    isQuestMode(mode)
       ? 'Приготовьтесь! Интерактивный квест начнётся через 5 секунд…'
-      : 'Приготовьтесь! Задания начнутся через 5 секунд…'
+      : mode === 'bomb_defusal'
+        ? 'Приготовьтесь! Сборка бомбы и распределение инструкции через 5 секунд…'
+        : 'Приготовьтесь! Задания начнутся через 5 секунд…'
   );
   broadcastRoomState(room);
 
@@ -788,7 +985,7 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   }
 
   if (
-    (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') &&
+    isQuestMode(room.settings.mode) &&
     (room.questLivesLeft <= 0 || room.questOutcome === 'failed')
   ) {
     finishMatch(room);
@@ -803,6 +1000,9 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   room.escapeNoteDrafts = new Map();
   room.escapeLockVotes = new Map();
   room.escapeLastAction = null;
+  room.escapeAlarm = null;
+  room.escapeAlarmRemainingMs = 0;
+  room.escapeAlarmsFiredThisRoom = 0;
   room.roundStartedAt = Date.now();
   const durationMs = room.settings.timePerRoundSec * 1000;
 
@@ -817,11 +1017,33 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   }
 
   const mode = room.settings.mode;
-  if (mode === 'quest_station' || mode === 'quest_cipher') {
+  if (isQuestMode(mode)) {
     const er = room.escapeRooms[roundIndex];
     if (er) {
       addSystemMessage(room, `Комната ${roundIndex + 1}: ${er.locationCode} — ${er.title}`);
     }
+  } else if (mode === 'bomb_defusal') {
+    const connected = Array.from(room.players.values()).filter((p) => p.connected);
+    const pool = connected.length > 0 ? connected : Array.from(room.players.values());
+    const expert = pool[crypto.randomInt(0, Math.max(1, pool.length))];
+    room.bombExpertId = expert ? expert.id : room.hostId;
+    if (room.usedBombModuleIds.size > 12) {
+      room.usedBombModuleIds.clear();
+    }
+    room.bombModules = selectBombModulesForRound(4, room.usedBombModuleIds);
+    room.bombDefusedIds = new Set();
+    room.bombFailedCounts = new Map();
+    room.bombActiveModuleIndex = 0;
+    room.bombStrikesLeft = room.settings.bombStrikes;
+    room.bombLastActionText = null;
+    room.bombLastActionTone = null;
+    room.bombOutcome = 'active';
+    addSystemMessage(
+      room,
+      pool.length <= 1
+        ? `💣 Бомба #${roundIndex + 1}: у вас 4 отсека и полная инструкция сапёра.`
+        : `💣 Бомба #${roundIndex + 1} запущена! Секретная инструкция выдана только игроку ${expert?.name ?? 'Эксперту'}.`
+    );
   }
 
   if (mode === 'draw_guess') {
@@ -908,12 +1130,16 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   }
 
   room.roundTimer = setTimeout(() => {
-    if (mode === 'quest_station' || mode === 'quest_cipher') {
+    if (isQuestMode(mode)) {
       handleEscapeRoomTimeout(room);
     } else {
       endRoundWithReveal(room);
     }
   }, durationMs);
+
+  if (isQuestMode(mode)) {
+    scheduleNextEscapeAlarm(room, 26000);
+  }
 
   broadcastRoomState(room);
 }
@@ -922,6 +1148,8 @@ function handleEscapeRoomTimeout(room: InternalRoom) {
   clearRoomTimers(room);
   if (room.status !== 'playing') return;
 
+  room.escapeAlarm = null;
+  room.escapeAlarmRemainingMs = 0;
   room.questLivesLeft = Math.max(0, room.questLivesLeft - 1);
   if (room.questLivesLeft <= 0) {
     room.escapeActiveObjectId = null;
@@ -952,6 +1180,9 @@ function handleEscapeRoomTimeout(room: InternalRoom) {
   room.roundTimer = setTimeout(() => {
     handleEscapeRoomTimeout(room);
   }, bonusMs);
+  if (room.escapeAlarmsFiredThisRoom < 2) {
+    scheduleNextEscapeAlarm(room, 25000);
+  }
   broadcastRoomState(room);
 }
 
@@ -959,6 +1190,8 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
   clearRoomTimers(room);
   if (room.status === 'finished') return;
 
+  room.escapeAlarm = null;
+  room.escapeAlarmRemainingMs = 0;
   room.status = 'round_reveal';
   const mode = room.settings.mode;
   let survivalGameOver = false;
@@ -1136,7 +1369,7 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
       winnerId: winner?.id,
       winnerName: winner?.name,
     };
-  } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+  } else if (isQuestMode(mode)) {
     const er = room.escapeRooms[room.currentRound];
     const doorObj = er?.objects.find((o) => o.kind === 'exit_door');
     const unlockedByTeam = Boolean(doorObj && room.escapeOpenedIds.has(doorObj.id));
@@ -1157,16 +1390,38 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
       questOutcomeText: er?.successOutcome,
       questLifeLost: false,
     };
+  } else if (mode === 'bomb_defusal') {
+    const defused =
+      room.bombOutcome === 'defused' ||
+      (room.bombModules.length > 0 && room.bombModules.every((m) => room.bombDefusedIds.has(m.id)));
+    room.bombOutcome = defused ? 'defused' : 'exploded';
+
+    if (!defused && room.settings.timeoutPenalty < 0) {
+      for (const p of room.players.values()) {
+        if (p.connected) {
+          p.score += room.settings.timeoutPenalty;
+        }
+      }
+    }
+
+    const summary = room.bombModules
+      .map((m) => `${m.serialTag}: ответ ${m.answerKey} (${m.explanation})`)
+      .join(' · ');
+
+    room.reveal = {
+      correctAnswer: defused ? 'Бомба обезврежена!' : 'Бомба взорвалась!',
+      explanation: summary || undefined,
+      bombOutcome: room.bombOutcome,
+    };
   }
 
   broadcastRoomState(room);
 
-  const revealDuration =
-    mode === 'quest_station' || mode === 'quest_cipher'
-      ? 5000
-      : mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz'
-        ? 4200
-        : 3200;
+  const revealDuration = isQuestMode(mode)
+    ? 5000
+    : mode === 'bomb_defusal' || mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz'
+      ? 4500
+      : 3200;
   room.revealTimer = setTimeout(() => {
     if (room.status === 'round_reveal') {
       if (survivalGameOver) {
@@ -1180,11 +1435,10 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
 
 function finishMatch(room: InternalRoom) {
   clearRoomTimers(room);
+  room.escapeAlarm = null;
+  room.escapeAlarmRemainingMs = 0;
   room.status = 'finished';
-  if (
-    (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') &&
-    room.questOutcome === 'active'
-  ) {
+  if (isQuestMode(room.settings.mode) && room.questOutcome === 'active') {
     room.questOutcome = room.questLivesLeft > 0 ? 'victory' : 'failed';
   }
   addSystemMessage(room, 'Матч завершён! Итоги опубликованы в таблице лидеров.');
@@ -1194,6 +1448,9 @@ function finishMatch(room: InternalRoom) {
 function pauseMatch(room: InternalRoom) {
   if (room.status !== 'playing') return;
   const remaining = Math.max(1000, room.roundEndsAt - Date.now());
+  if (room.escapeAlarm) {
+    room.escapeAlarmRemainingMs = Math.max(2000, room.escapeAlarm.endsAt - Date.now());
+  }
   clearRoomTimers(room);
   room.pauseRemainingMs = remaining;
   room.status = 'paused';
@@ -1211,15 +1468,25 @@ function resumeMatch(room: InternalRoom) {
   room.roundTimer = setTimeout(() => {
     if (room.settings.mode === 'speed_quiz') {
       finishMatch(room);
-    } else if (
-      room.settings.mode === 'quest_station' ||
-      room.settings.mode === 'quest_cipher'
-    ) {
+    } else if (isQuestMode(room.settings.mode)) {
       handleEscapeRoomTimeout(room);
     } else {
       endRoundWithReveal(room);
     }
   }, remaining);
+
+  if (isQuestMode(room.settings.mode)) {
+    if (room.escapeAlarm && room.escapeAlarmRemainingMs > 0) {
+      const alarmLeft = Math.max(2000, room.escapeAlarmRemainingMs);
+      room.escapeAlarm.endsAt = Date.now() + alarmLeft;
+      room.alarmTimer = setTimeout(() => {
+        room.alarmTimer = null;
+        handleEscapeAlarmTimeout(room);
+      }, alarmLeft);
+    } else if (!room.escapeAlarm && room.escapeAlarmsFiredThisRoom < 2) {
+      scheduleNextEscapeAlarm(room, 22000);
+    }
+  }
 
   addSystemMessage(room, 'Игра продолжена!');
   broadcastRoomState(room);
@@ -1324,8 +1591,22 @@ async function startServer() {
           escapeNoteDrafts: new Map(),
           escapeLockVotes: new Map(),
           escapeLastAction: null,
+          escapeAlarm: null,
+          escapeAlarmRemainingMs: 0,
+          escapeAlarmsFiredThisRoom: 0,
+          usedAlarmIds: new Set(),
           questLivesLeft: settings.questLives,
           questOutcome: null,
+          usedBombModuleIds: new Set(),
+          bombExpertId: null,
+          bombModules: [],
+          bombDefusedIds: new Set(),
+          bombFailedCounts: new Map(),
+          bombActiveModuleIndex: 0,
+          bombStrikesLeft: settings.bombStrikes,
+          bombLastActionText: null,
+          bombLastActionTone: null,
+          bombOutcome: null,
           drawerId: null,
           drawChoiceOptions: [],
           activeDrawPrompt: null,
@@ -1339,6 +1620,7 @@ async function startServer() {
           roundTimer: null,
           hintTimer: null,
           revealTimer: null,
+          alarmTimer: null,
           createdAt: Date.now(),
         };
 
@@ -1491,7 +1773,7 @@ async function startServer() {
           endRoundWithReveal(room);
         } else if (room.status === 'round_reveal') {
           if (
-            (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') &&
+            isQuestMode(room.settings.mode) &&
             (room.questLivesLeft <= 0 || room.questOutcome === 'failed')
           ) {
             finishMatch(room);
@@ -1521,8 +1803,20 @@ async function startServer() {
         room.escapeNoteDrafts = new Map();
         room.escapeLockVotes = new Map();
         room.escapeLastAction = null;
+        room.escapeAlarm = null;
+        room.escapeAlarmRemainingMs = 0;
+        room.escapeAlarmsFiredThisRoom = 0;
         room.questLivesLeft = room.settings.questLives;
         room.questOutcome = null;
+        room.bombExpertId = null;
+        room.bombModules = [];
+        room.bombDefusedIds = new Set();
+        room.bombFailedCounts = new Map();
+        room.bombActiveModuleIndex = 0;
+        room.bombStrikesLeft = room.settings.bombStrikes;
+        room.bombLastActionText = null;
+        room.bombLastActionTone = null;
+        room.bombOutcome = null;
         for (const p of room.players.values()) {
           p.score = 0;
           p.correctCount = 0;
@@ -1705,8 +1999,82 @@ async function startServer() {
         return;
       }
 
-      // INTERACTIVE ESCAPE ROOM QUESTS (quest_station & quest_cipher)
-      if (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') {
+      // INTERACTIVE ESCAPE ROOM QUESTS (all 4 Escape Room quests)
+      if (isQuestMode(room.settings.mode)) {
+        // Dynamic timed room alarm answer (any player can solve quickly to stop the alarm!)
+        if (event === 'escape:alarm_answer') {
+          if (!room.escapeAlarm) return;
+          const choice = String(data.choice ?? '').trim();
+          if (!choice) return;
+
+          if (room.alarmTimer) {
+            clearTimeout(room.alarmTimer);
+            room.alarmTimer = null;
+          }
+
+          const alarm = room.escapeAlarm;
+          room.escapeAlarm = null;
+          room.escapeAlarmRemainingMs = 0;
+
+          if (choice === alarm.correctAnswer) {
+            const bonus = Math.max(3, Math.round(room.settings.correctPoints * 0.5));
+            player.score += bonus;
+            player.correctCount += 1;
+            player.streak += 1;
+            player.lastAnswerCorrect = true;
+            room.escapeLastAction = {
+              id: generateId('act'),
+              text: `${player.name} отключил тревогу «${alarm.title}» (+${bonus} б.)!`,
+              tone: 'success',
+              timestamp: Date.now(),
+            };
+            addSystemMessage(
+              room,
+              `✅ ${player.name} мгновенно снял тревогу «${alarm.title}» (ответ ${alarm.correctAnswer}, +${bonus} б.)!`
+            );
+            if (room.escapeAlarmsFiredThisRoom < 2) {
+              scheduleNextEscapeAlarm(room, 35000);
+            }
+            broadcastRoomState(room);
+          } else {
+            player.wrongCount += 1;
+            player.streak = 0;
+            player.score += room.settings.wrongPenalty;
+            player.lastAnswerCorrect = false;
+            room.questLivesLeft = Math.max(0, room.questLivesLeft - 1);
+
+            if (room.questLivesLeft <= 0) {
+              room.escapeActiveObjectId = null;
+              room.questOutcome = 'failed';
+              room.escapeLastAction = {
+                id: generateId('act'),
+                text: `${player.name} ошибся при сбросе тревоги — жизни отряда закончились!`,
+                tone: 'error',
+                timestamp: Date.now(),
+              };
+              addSystemMessage(room, '☠️ Ошибка при отключении тревоги — все жизни закончились!');
+              finishMatch(room);
+              return;
+            }
+
+            room.escapeLastAction = {
+              id: generateId('act'),
+              text: `Неверный код тревоги (${choice})! Правильно: ${alarm.correctAnswer}. −1 жизнь (❤️ ${room.questLivesLeft}).`,
+              tone: 'error',
+              timestamp: Date.now(),
+            };
+            addSystemMessage(
+              room,
+              `💥 ${player.name} ввёл ${choice} при тревоге — −1 жизнь (осталось ❤️ ${room.questLivesLeft}).`
+            );
+            if (room.escapeAlarmsFiredThisRoom < 2) {
+              scheduleNextEscapeAlarm(room, 35000);
+            }
+            broadcastRoomState(room);
+          }
+          return;
+        }
+
         const er = room.escapeRooms[room.currentRound];
         if (!er) return;
 
@@ -2033,6 +2401,98 @@ async function startServer() {
         return;
       }
 
+      // CO-OP BOMB DEFUSAL MODE
+      if (room.settings.mode === 'bomb_defusal') {
+        if (event === 'bomb:select_module') {
+          const idx = Number(data.index);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= room.bombModules.length) return;
+          room.bombActiveModuleIndex = idx;
+          broadcastRoomState(room);
+          return;
+        }
+
+        if (event === 'bomb:action') {
+          const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
+          // In multiplayer (>= 2 players), the Manual Expert guides Operators verbally/in chat and does not disarm hardware directly
+          if (connectedPlayers.length >= 2 && player.id === room.bombExpertId) {
+            return;
+          }
+          const moduleId = String(data.moduleId || '');
+          const actionId = String(data.actionId || '');
+          const mod = room.bombModules.find((m) => m.id === moduleId);
+          if (!mod || room.bombDefusedIds.has(mod.id)) return;
+
+          const modIdx = room.bombModules.findIndex((m) => m.id === moduleId);
+          if (modIdx >= 0) room.bombActiveModuleIndex = modIdx;
+
+          if (actionId === mod.correctActionId) {
+            room.bombDefusedIds.add(mod.id);
+            player.correctCount += 1;
+            player.streak += 1;
+            player.lastAnswerCorrect = true;
+
+            const allDefused = room.bombModules.every((m) => room.bombDefusedIds.has(m.id));
+            const teamPts = room.settings.correctPoints + (room.settings.streakBonus && player.streak >= 2 ? 2 : 0);
+            for (const cp of connectedPlayers) {
+              cp.score += cp.id === player.id ? teamPts : Math.max(2, Math.round(teamPts * 0.7));
+              if (allDefused) cp.score += 5;
+            }
+
+            room.bombLastActionText = `${player.name} обезвредил отсек «${mod.title}» (ответ ${mod.answerKey})!`;
+            room.bombLastActionTone = 'success';
+            addSystemMessage(
+              room,
+              `✅ Отсек ${mod.serialTag} обезврежен командой (ответ ${mod.answerKey})!`
+            );
+
+            // Advance cursor to next active module if any remain
+            const nextPendingIdx = room.bombModules.findIndex((m) => !room.bombDefusedIds.has(m.id));
+            if (nextPendingIdx >= 0) {
+              room.bombActiveModuleIndex = nextPendingIdx;
+            }
+
+            if (allDefused) {
+              room.bombOutcome = 'defused';
+              addSystemMessage(
+                room,
+                `🎉 Все ${room.bombModules.length} отсека обезврежены! Бонус +5 б. каждому участнику.`
+              );
+              endRoundWithReveal(room, player.id);
+              return;
+            }
+            broadcastRoomState(room);
+          } else {
+            room.bombFailedCounts.set(mod.id, (room.bombFailedCounts.get(mod.id) || 0) + 1);
+            room.bombStrikesLeft = Math.max(0, room.bombStrikesLeft - 1);
+            player.wrongCount += 1;
+            player.streak = 0;
+            player.score += room.settings.wrongPenalty;
+            player.lastAnswerCorrect = false;
+
+            const chosenAction = mod.actions.find((a) => a.id === actionId);
+            room.bombLastActionText =
+              room.bombStrikesLeft <= 0
+                ? `Фатальная ошибка в отсеке ${mod.serialTag} — сработал детонатор!`
+                : `Ошибка в ${mod.serialTag} (${chosenAction?.label ?? 'неверное действие'})! Осталось попыток: ${room.bombStrikesLeft}`;
+            room.bombLastActionTone = 'error';
+
+            addSystemMessage(
+              room,
+              `💥 ${player.name} ошибся в отсеке ${mod.serialTag}! Осталось до детонации: ${room.bombStrikesLeft}.`
+            );
+
+            if (room.bombStrikesLeft <= 0) {
+              room.bombOutcome = 'exploded';
+              endRoundWithReveal(room);
+              return;
+            }
+            broadcastRoomState(room);
+          }
+          return;
+        }
+        return;
+      }
+
       // MODE 3: OPEN DUEL (First-to-Answer)
       if (event === 'quiz:open_answer' && room.settings.mode === 'open_duel') {
         const now = Date.now();
@@ -2291,6 +2751,22 @@ async function startServer() {
           nextHost.isHost = true;
           player.isHost = false;
           addSystemMessage(room, `${nextHost.name} стал новым хостом комнаты.`);
+        }
+      }
+
+      // Reassign bomb manual expert if active expert disconnected
+      if (
+        room.settings.mode === 'bomb_defusal' &&
+        room.status === 'playing' &&
+        room.bombExpertId === player.id
+      ) {
+        const nextExpert = Array.from(room.players.values()).find((p) => p.connected);
+        if (nextExpert) {
+          room.bombExpertId = nextExpert.id;
+          addSystemMessage(
+            room,
+            `📘 Инструкция сапёра передана игроку ${nextExpert.name}.`
+          );
         }
       }
 

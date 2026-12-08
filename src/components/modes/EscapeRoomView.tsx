@@ -12,6 +12,7 @@ import {
   KeyRound,
   Cpu,
   Eye,
+  Siren,
 } from 'lucide-react';
 import {
   EscapeObjectPublic,
@@ -37,6 +38,7 @@ interface Props {
   onSetDraft: (noteId: string, digit: string) => void;
   onVoteLock: (lockObjectId: string, code: string) => void;
   onForceLock: (lockObjectId: string) => void;
+  onAnswerAlarm: (choice: string) => void;
 }
 
 export const EscapeRoomView: React.FC<Props> = React.memo(
@@ -49,6 +51,7 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
     onSetDraft,
     onVoteLock,
     onForceLock,
+    onAnswerAlarm,
   }) => {
     const roomDef = room.escapeRoom;
     const isReveal = room.status === 'round_reveal';
@@ -59,6 +62,7 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
     const [codeInput, setCodeInput] = useState('');
     const [shakingLockId, setShakingLockId] = useState<string | null>(null);
     const [localHint, setLocalHint] = useState<string | null>(null);
+    const [alarmSecsLeft, setAlarmSecsLeft] = useState<number>(28);
 
     const openedSet = useMemo(
       () => new Set(room.escapeOpenedIds),
@@ -97,6 +101,20 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
       }
     }, [room.escapeLastAction?.id]);
 
+    // Live countdown + alert ping for active emergency room alarm
+    useEffect(() => {
+      if (!room.escapeAlarm || room.status !== 'playing') return;
+      soundEngine.playWrong();
+      const updateTimer = () => {
+        if (!room.escapeAlarm) return;
+        const left = Math.max(0, Math.ceil((room.escapeAlarm.endsAt - Date.now()) / 1000));
+        setAlarmSecsLeft(left);
+      };
+      updateTimer();
+      const interval = setInterval(updateTimer, 250);
+      return () => clearInterval(interval);
+    }, [room.escapeAlarm?.id, room.escapeAlarm?.endsAt, room.status]);
+
     const discoveredEntries = useMemo(() => {
       if (!roomDef) return [];
       return roomDef.objects.filter(
@@ -120,7 +138,14 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
 
     if (!roomDef) return null;
 
-    const isCipher = room.settings.mode === 'quest_cipher';
+    const topRibbonClass =
+      room.settings.mode === 'quest_cipher'
+        ? 'bg-violet-600'
+        : room.settings.mode === 'quest_bunker'
+          ? 'bg-amber-600'
+          : room.settings.mode === 'quest_observatory'
+            ? 'bg-emerald-600'
+            : 'bg-blue-600';
     const connectedPlayers = room.players.filter((p) => p.connected);
     const activeObj = localInspectId
       ? roomDef.objects.find((o) => o.id === localInspectId) || null
@@ -216,13 +241,54 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
           key={roomDef.id}
           className="surface-card rounded-2xl overflow-hidden animate-card-enter"
         >
-          <div className={`h-1.5 w-full ${isCipher ? 'bg-violet-600' : 'bg-blue-600'}`} />
+          <div className={`h-1.5 w-full ${topRibbonClass}`} />
+
+          {/* Dynamic Emergency Alarm Panel */}
+          {room.escapeAlarm && room.status === 'playing' && (
+            <div className="bg-red-950 border-b-2 border-red-500 px-5 py-4 text-white space-y-3 animate-card-enter">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-lg bg-red-600 flex items-center justify-center shrink-0 animate-pulse">
+                    <Siren className="w-4 h-4 text-white" />
+                  </span>
+                  <div>
+                    <div className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-red-300">
+                      АВАРИЙНАЯ ТРЕВОГА · РЕШИТЕ БЫСТРО!
+                    </div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-white">
+                      {room.escapeAlarm.title}
+                    </h3>
+                  </div>
+                </div>
+                <div className="px-3 py-1 rounded-lg bg-red-900 border border-red-500 font-mono text-sm font-black text-amber-200 tabular-nums">
+                  {alarmSecsLeft} сек
+                </div>
+              </div>
+
+              <div className="text-xs sm:text-sm text-red-100 bg-slate-950/60 border border-red-800/70 rounded-xl px-3.5 py-2.5">
+                <MathText text={room.escapeAlarm.prompt} />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {room.escapeAlarm.options.map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => onAnswerAlarm(opt)}
+                    className="py-2.5 px-3 rounded-xl bg-white hover:bg-amber-300 text-slate-950 font-mono text-sm font-black border-2 border-red-300 shadow-sm active:scale-95 transition-all cursor-pointer"
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Escape Room Top HUD Strip */}
           <div className="px-5 py-3 bg-slate-950 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Compass
-                className={`w-4 h-4 shrink-0 ${isCipher ? 'text-violet-400' : 'text-sky-400'}`}
+                className="w-4 h-4 shrink-0 text-amber-400"
               />
               <span className="font-mono text-xs font-bold text-slate-200 tabular-nums">
                 Комната {room.currentRound + 1} / {room.totalRounds}

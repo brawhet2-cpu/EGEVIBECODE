@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Power,
@@ -14,6 +14,7 @@ import {
   PlayerPublicState,
 } from '../shared/types';
 import { AnimalAvatar } from './AnimalAvatar';
+import { MathText } from './MathText';
 import { soundEngine } from '../utils/sound';
 
 export const EscapeClueVisualSvg: React.FC<{ scheme?: EscapeClueVisual }> = ({ scheme }) => {
@@ -232,6 +233,131 @@ export const EscapeClueVisualSvg: React.FC<{ scheme?: EscapeClueVisual }> = ({ s
         </svg>
       );
 
+    case 'bunker_valve':
+      return (
+        <svg viewBox="0 0 260 120" className="w-full h-32 rounded-lg bg-[#1A130D] border border-amber-700/70">
+          <rect x="12" y="42" width="236" height="36" rx="4" fill="#451A03" stroke="#B45309" strokeWidth="2" />
+          <circle cx="48" cy="60" r="22" fill="#78350F" stroke="#F59E0B" strokeWidth="2" />
+          <line x1="34" y1="60" x2="62" y2="60" stroke="#FDE68A" strokeWidth="2.5" />
+          <line x1="48" y1="46" x2="48" y2="74" stroke="#FDE68A" strokeWidth="2.5" />
+          <rect x="82" y="28" width="146" height="64" rx="6" fill="#291A10" stroke="#D97706" strokeWidth="1.8" />
+          <text x="155" y="57" textAnchor="middle" fill="#FDE68A" fontSize="15" fontWeight="bold" fontFamily="monospace">3^(x+1) = 81</text>
+          <text x="155" y="78" textAnchor="middle" fill="#F59E0B" fontSize="11" fontFamily="monospace">КЛАПАН B-01 · x = ?</text>
+        </svg>
+      );
+
+    case 'orthogonal_signals':
+      return (
+        <svg viewBox="0 0 260 140" className="w-full h-36 rounded-lg bg-[#071418] border border-teal-700/60">
+          <line x1="25" y1="70" x2="235" y2="70" stroke="#1E3A3F" strokeWidth="1.2" />
+          <line x1="95" y1="15" x2="95" y2="125" stroke="#1E3A3F" strokeWidth="1.2" />
+          <line x1="95" y1="70" x2="145" y2="20" stroke="#2DD4BF" strokeWidth="2.5" />
+          <circle cx="145" cy="20" r="3.5" fill="#2DD4BF" />
+          <text x="153" y="24" fill="#99F6E4" fontSize="11" fontFamily="monospace">a(2; 4)</text>
+          <line x1="95" y1="70" x2="178" y2="112" stroke="#FBBF24" strokeWidth="2.5" strokeDasharray="4 2" />
+          <circle cx="178" cy="112" r="3.5" fill="#FBBF24" />
+          <text x="184" y="116" fill="#FDE68A" fontSize="11" fontFamily="monospace">b(x; -2,5)</text>
+          <path d="M107 58 L119 70 L107 82" fill="none" stroke="#10B981" strokeWidth="1.6" />
+          <text x="125" y="74" fill="#34D399" fontSize="10" fontFamily="monospace">90°</text>
+        </svg>
+      );
+
+    case 'reliability_bars':
+      return (
+        <svg viewBox="0 0 260 125" className="w-full h-32 rounded-lg bg-[#0A131A] border border-slate-700">
+          <rect x="24" y="22" width="140" height="22" rx="4" fill="#1E293B" stroke="#334155" />
+          <rect x="24" y="22" width="28" height="22" rx="4" fill="#EF4444" />
+          <rect x="52" y="22" width="112" height="22" rx="4" fill="#10B981" opacity="0.85" />
+          <text x="174" y="37" fill="#FCA5A5" fontSize="11" fontFamily="monospace">Сбой: 0,2</text>
+          <rect x="24" y="62" width="212" height="40" rx="6" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.5" />
+          <text x="130" y="87" textAnchor="middle" fill="#BAE6FD" fontSize="14" fontWeight="bold" fontFamily="monospace">
+            10 · (1 − 0,2) = ?
+          </text>
+        </svg>
+      );
+
+    case 'safe_power':
+      return (
+        <svg viewBox="0 0 260 120" className="w-full h-32 rounded-lg bg-[#0B1B36] border border-sky-500/50">
+          <rect x="30" y="18" width="84" height="84" rx="8" fill="#071224" stroke="#60A5FA" strokeWidth="2" />
+          <circle cx="72" cy="60" r="24" fill="none" stroke="#93C5FD" strokeWidth="2" />
+          <line x1="72" y1="36" x2="72" y2="84" stroke="#3B82F6" strokeWidth="1.5" />
+          <line x1="48" y1="60" x2="96" y2="60" stroke="#3B82F6" strokeWidth="1.5" />
+          <rect x="132" y="28" width="98" height="64" rx="6" fill="#0F264A" stroke="#38BDF8" strokeWidth="1.5" />
+          <text x="181" y="56" textAnchor="middle" fill="#E0F2FE" fontSize="18" fontWeight="bold" fontFamily="monospace">6² = [??]</text>
+          <text x="181" y="78" textAnchor="middle" fill="#7DD3FC" fontSize="10" fontFamily="monospace">КОД СЕЙФА</text>
+        </svg>
+      );
+
+    case 'heating_derivative':
+      return (
+        <svg viewBox="0 0 260 130" className="w-full h-32 rounded-lg bg-[#1A110C] border border-amber-700/70">
+          <line x1="25" y1="104" x2="145" y2="104" stroke="#57534E" strokeWidth="1.5" />
+          <line x1="38" y1="18" x2="38" y2="114" stroke="#57534E" strokeWidth="1.5" />
+          <path d="M40 96 Q75 112 125 26" fill="none" stroke="#F59E0B" strokeWidth="2.5" />
+          <line x1="78" y1="98" x2="132" y2="24" stroke="#EF4444" strokeWidth="1.8" strokeDasharray="4 2" />
+          <circle cx="105" cy="61" r="4" fill="#FDE68A" />
+          <text x="150" y="52" fill="#FDE68A" fontSize="12" fontWeight="bold" fontFamily="monospace">f(x) = x² − 2x</text>
+          <text x="150" y="76" fill="#FCA5A5" fontSize="12" fontFamily="monospace">f'(3) = ?</text>
+        </svg>
+      );
+
+    case 'right_triangle_13':
+      return (
+        <svg viewBox="0 0 250 130" className="w-full h-32 rounded-lg bg-[#18120D] border border-amber-700/60">
+          <polygon points="48,104 48,26 200,104" fill="rgba(251,191,36,0.12)" stroke="#F59E0B" strokeWidth="2.2" />
+          <rect x="48" y="90" width="14" height="14" fill="none" stroke="#FDE68A" strokeWidth="1.5" />
+          <text x="34" y="70" textAnchor="middle" fill="#FDE68A" fontSize="13" fontWeight="bold" fontFamily="monospace">?</text>
+          <text x="124" y="120" textAnchor="middle" fill="#FDE68A" fontSize="12" fontFamily="monospace">12</text>
+          <text x="134" y="54" fill="#7DD3FC" fontSize="13" fontWeight="bold" fontFamily="monospace">13</text>
+        </svg>
+      );
+
+    case 'log_luminosity':
+      return (
+        <svg viewBox="0 0 260 120" className="w-full h-32 rounded-lg bg-[#08152E] border border-sky-500/50">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <circle key={i} cx={22 + i * 26} cy={92 - i * 13} r={2 + i * 0.7} fill="#FDE68A" opacity={0.45 + i * 0.1} />
+          ))}
+          <path d="M38 84 Q98 66 155 24" fill="none" stroke="#38BDF8" strokeWidth="2" strokeDasharray="3 3" />
+          <rect x="152" y="34" width="92" height="52" rx="6" fill="#0F294E" stroke="#7DD3FC" strokeWidth="1.5" />
+          <text x="198" y="64" textAnchor="middle" fill="#E0F2FE" fontSize="13" fontWeight="bold" fontFamily="monospace">log₂(256)</text>
+        </svg>
+      );
+
+    case 'trajectory_triangle':
+      return (
+        <svg viewBox="0 0 250 130" className="w-full h-32 rounded-lg bg-[#F5E9D3] border border-amber-700/60">
+          <polygon points="55,98 195,98 140,26" fill="rgba(180,83,9,0.14)" stroke="#78350F" strokeWidth="2" />
+          <line x1="140" y1="26" x2="140" y2="98" stroke="#B91C1C" strokeWidth="2" strokeDasharray="4 3" />
+          <text x="150" y="68" fill="#991B1B" fontSize="12" fontWeight="bold" fontFamily="monospace">h = ?</text>
+          <text x="125" y="116" textAnchor="middle" fill="#451A03" fontSize="12" fontFamily="monospace">a = 6 · S = 18</text>
+        </svg>
+      );
+
+    case 'parabola_min':
+      return (
+        <svg viewBox="0 0 250 130" className="w-full h-32 rounded-lg bg-[#1A140E] border border-amber-600/60">
+          <line x1="20" y1="104" x2="140" y2="104" stroke="#57534E" strokeWidth="1.4" />
+          <line x1="40" y1="16" x2="40" y2="114" stroke="#57534E" strokeWidth="1.4" />
+          <path d="M48 26 Q84 128 120 26" fill="none" stroke="#34D399" strokeWidth="2.5" />
+          <circle cx="84" cy="77" r="4.5" fill="#FBBF24" />
+          <text x="148" y="54" fill="#FDE68A" fontSize="12" fontWeight="bold" fontFamily="monospace">y = x² − 4x + 6</text>
+          <text x="148" y="78" fill="#6EE7B7" fontSize="12" fontFamily="monospace">y_min = ?</text>
+        </svg>
+      );
+
+    case 'pendulum_period':
+      return (
+        <svg viewBox="0 0 250 125" className="w-full h-32 rounded-lg bg-[#0D1A1C] border border-emerald-700/60">
+          <line x1="70" y1="14" x2="44" y2="86" stroke="#D97706" strokeWidth="2" strokeDasharray="3 3" />
+          <line x1="70" y1="14" x2="96" y2="86" stroke="#FBBF24" strokeWidth="2" />
+          <circle cx="96" cy="90" r="10" fill="#B45309" stroke="#FDE68A" strokeWidth="1.5" />
+          <rect x="122" y="34" width="112" height="54" rx="6" fill="#081214" stroke="#10B981" strokeWidth="1.5" />
+          <text x="178" y="65" textAnchor="middle" fill="#A7F3D0" fontSize="13" fontWeight="bold" fontFamily="monospace">5^(x−3) = 25</text>
+        </svg>
+      );
+
     default:
       return null;
   }
@@ -301,6 +427,7 @@ function traceLaserPath(
 }
 
 export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
+  obj,
   puzzle,
   isSolved,
   isHost,
@@ -312,6 +439,11 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
 }) => {
   const [selectedRelays, setSelectedRelays] = useState<string[]>([]);
   const [selectedOptionId, setSelectedOptionId] = useState<string>('');
+
+  useEffect(() => {
+    setSelectedRelays([]);
+    setSelectedOptionId('');
+  }, [obj.id]);
 
   const connectedPlayers = players.filter((p) => p.connected);
   const voterIds = Object.keys(votesMap);
@@ -364,7 +496,9 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{puzzle.prompt}</p>
+      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <MathText text={puzzle.prompt} />
+      </p>
 
       {/* 1. CIRCUIT LOGIC SWITCHBOARD */}
       {puzzle.kind === 'circuit_logic' && (
@@ -402,7 +536,9 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
                   }`}
                 >
                   <div className="text-[10px] font-bold text-slate-400">{r.label}</div>
-                  <div className="font-mono text-base font-extrabold mt-1">{r.expr}</div>
+                  <div className="font-mono text-base font-extrabold mt-1">
+                    <MathText text={r.expr} />
+                  </div>
                   <div
                     className={`mt-2 mx-auto w-6 h-1.5 rounded-full ${
                       active ? 'bg-emerald-400' : 'bg-slate-700'
@@ -608,7 +744,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
             <div className="flex items-center justify-between text-xs mb-2">
               <span className="flex items-center gap-1.5 font-mono font-bold text-sky-300">
                 <Activity className="w-4 h-4" />
-                <span>{puzzle.fnLabel}</span>
+                <MathText text={puzzle.fnLabel} />
               </span>
               <span className="font-mono text-amber-300">
                 Маяк: ({puzzle.targetPoint[0]}; {puzzle.targetPoint[1]})
@@ -616,7 +752,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
             </div>
 
             <svg viewBox="-10 -10 220 140" className="w-full h-36 rounded bg-[#07111D] border border-slate-800">
-              {/* Coordinate Axes mapped: x in [-2..7] -> px 20..200, y in [-7..9] -> py 115..10 */}
+              {/* Coordinate Axes mapped: x in [-2..7] -> px 10..190, y in [-7..9] -> py 120..0 */}
               {(() => {
                 const mapX = (x: number) => 50 + x * 20;
                 const mapY = (y: number) => 68 - y * 7.5;
@@ -630,8 +766,16 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
 
                 return (
                   <>
-                    <line x1="0" y1={mapY(0)} x2="210" y2={mapY(0)} stroke="#334155" strokeWidth="1" />
-                    <line x1={mapX(0)} y1="0" x2={mapX(0)} y2="130" stroke="#334155" strokeWidth="1" />
+                    {[-1, 0, 1, 2, 3, 4, 5, 6].map((gx) => (
+                      <line key={`gx-${gx}`} x1={mapX(gx)} y1="0" x2={mapX(gx)} y2="128" stroke="#0F2036" strokeWidth="1" />
+                    ))}
+                    {[-4, -2, 0, 2, 4, 6, 8].map((gy) => (
+                      <line key={`gy-${gy}`} x1="0" y1={mapY(gy)} x2="210" y2={mapY(gy)} stroke="#0F2036" strokeWidth="1" />
+                    ))}
+                    <line x1="0" y1={mapY(0)} x2="210" y2={mapY(0)} stroke="#475569" strokeWidth="1.2" />
+                    <line x1={mapX(0)} y1="0" x2={mapX(0)} y2="128" stroke="#475569" strokeWidth="1.2" />
+                    <line x1={mapX(tx)} y1={mapY(0)} x2={mapX(tx)} y2={mapY(ty)} stroke="#FBBF24" strokeOpacity="0.35" strokeDasharray="3 3" />
+                    <line x1={mapX(0)} y1={mapY(ty)} x2={mapX(tx)} y2={mapY(ty)} stroke="#FBBF24" strokeOpacity="0.35" strokeDasharray="3 3" />
                     {solvedOpt && (
                       <polyline
                         points={solvedOpt.points.map(([x, y]) => `${mapX(x)},${mapY(y)}`).join(' ')}

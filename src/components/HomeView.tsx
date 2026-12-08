@@ -13,7 +13,12 @@ import {
 } from 'lucide-react';
 import { EGE_QUESTIONS, EGE_TASK_CATEGORIES } from '../shared/egeData';
 import { GameMode, RoomSettings } from '../shared/types';
-import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
+import {
+  ACCENT_TOKENS,
+  COMPETITIVE_MODE_ORDER,
+  GAME_MODES_META,
+  QUEST_MODE_ORDER,
+} from '../utils/theme';
 import { EGE_TASK_ICONS, GAME_MODE_ICONS } from './EgeIcons';
 
 interface Props {
@@ -48,6 +53,12 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
               className="hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
               Режимы
+            </a>
+            <a
+              href="#quests"
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Квесты
             </a>
             <a
               href="#curriculum"
@@ -96,7 +107,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                 </h1>
 
                 <p className="mt-4 text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
-                  Выбирайте любые задания №1–№12 и теорию, запускайте комнаты по коду доступа и соревнуйтесь с одноклассниками в 10 режимах, включая point-and-click квесты (Escape Room).
+                  Выбирайте любые задания №1–№12 и теорию, запускайте комнаты по коду доступа и соревнуйтесь с одноклассниками в 9 игровых режимах или 4 командных point-and-click квестах (Escape Room).
                 </p>
 
                 {/* Two Tactile Primary CTAs */}
@@ -276,7 +287,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
               </div>
               <div className="flex items-center gap-2 text-slate-200">
                 <Gamepad2 className="w-4 h-4 text-violet-400 shrink-0" />
-                <span className="font-semibold">10 режимов и квесты</span>
+                <span className="font-semibold">9 режимов и 4 квеста</span>
               </div>
               <div className="flex items-center gap-2 text-slate-200">
                 <Timer className="w-4 h-4 text-amber-400 shrink-0" />
@@ -290,21 +301,21 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
           </div>
         </section>
 
-        {/* 8 Visual Tinted Mode Cards */}
-        <section id="modes" className="max-w-6xl mx-auto px-4 sm:px-6 pb-11">
+        {/* Competitive & Co-op Game Modes */}
+        <section id="modes" className="max-w-6xl mx-auto px-4 sm:px-6 pb-9">
           <div className="flex items-end justify-between mb-4">
             <div>
               <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900">
                 Игровые режимы
               </h2>
               <p className="text-xs text-slate-700 mt-0.5">
-                Выберите формат соревнования для мгновенного создания комнаты
+                Блиц-дуэли, выживание, рисование, слова и сапёрское обезвреживание бомбы
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-            {(Object.keys(GAME_MODES_META) as GameMode[]).map((modeKey) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {COMPETITIVE_MODE_ORDER.map((modeKey: GameMode) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];
               return (
@@ -316,7 +327,6 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                 >
                   <div className={`h-2 w-full ${token.bg}`} />
 
-                  {/* Subtle Math Watermark Glyph */}
                   <span
                     aria-hidden="true"
                     className={`pointer-events-none select-none absolute -bottom-3 right-3 font-display text-7xl font-black opacity-[0.07] ${token.text}`}
@@ -348,6 +358,74 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                 </button>
               );
             })}
+          </div>
+        </section>
+
+        {/* Separated Interactive Escape Room Quests */}
+        <section id="quests" className="max-w-6xl mx-auto px-4 sm:px-6 pb-11">
+          <div className="rounded-3xl bg-slate-900 border border-slate-800 p-5 sm:p-6 shadow-xl">
+            <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+              <div>
+                <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                  Point-and-Click · Escape Room
+                </div>
+                <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white mt-0.5">
+                  Интерактивные квесты
+                </h2>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Исследуйте 2D-комнаты, решайте логические механизмы и сбивайте аварийную тревогу на время
+                </p>
+              </div>
+              <span className="font-mono text-xs font-bold text-slate-400">
+                4 локации · до 3 комнат в каждой
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {QUEST_MODE_ORDER.map((modeKey: GameMode) => {
+                const meta = GAME_MODES_META[modeKey];
+                const token = ACCENT_TOKENS[meta.accent];
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    onClick={() => onOpenCreate({ mode: modeKey }, true)}
+                    className="group relative text-left rounded-2xl border border-slate-700 bg-slate-950/90 hover:border-amber-400/70 hover:bg-slate-950 shadow-md hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 overflow-hidden transition-all duration-150 cursor-pointer flex flex-col justify-between"
+                  >
+                    <div className={`h-2 w-full ${token.bg}`} />
+
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none select-none absolute -bottom-3 right-3 font-display text-7xl font-black opacity-[0.07] text-amber-300"
+                    >
+                      {meta.mathGlyph}
+                    </span>
+
+                    <div className="p-5 flex-1 flex flex-col justify-between relative z-10">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-3.5">
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center ${token.bg} text-white shadow-sm`}
+                          >
+                            {GAME_MODE_ICONS[modeKey]}
+                          </div>
+                          <ArrowUpRight className="w-4 h-4 text-slate-500 group-hover:text-amber-300 transition-colors" />
+                        </div>
+                        <h3 className="text-sm font-extrabold text-white">{meta.title}</h3>
+                        <p className="mt-1 text-xs text-slate-400 line-clamp-2">
+                          {meta.shortTitle}
+                        </p>
+                      </div>
+
+                      <div className="mt-4 pt-2.5 border-t border-slate-800 flex items-center justify-between text-[11px] font-bold">
+                        <span className="text-amber-300">Запустить квест</span>
+                        <span className="font-mono text-slate-500">{meta.mathGlyph}</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 

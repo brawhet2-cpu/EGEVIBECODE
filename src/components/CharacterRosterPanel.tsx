@@ -1,6 +1,6 @@
 import React from 'react';
 import { Crown, CheckCircle2, Pencil, Hourglass, EyeOff, Heart, Skull } from 'lucide-react';
-import { GameMode, PlayerPublicState } from '../shared/types';
+import { GameMode, PlayerPublicState, isQuestMode } from '../shared/types';
 import { getAnimalMeta } from '../shared/animals';
 import { AnimalAvatar } from './AnimalAvatar';
 
@@ -24,8 +24,7 @@ export const CharacterRosterPanel: React.FC<Props> = React.memo(({
     mode === 'sync_blitz' ||
     mode === 'survival_knockout' ||
     mode === 'true_false_blitz' ||
-    mode === 'quest_station' ||
-    mode === 'quest_cipher';
+    isQuestMode(mode);
 
   return (
     <div className="surface-card rounded-2xl overflow-hidden">

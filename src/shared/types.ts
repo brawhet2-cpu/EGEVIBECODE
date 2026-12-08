@@ -9,8 +9,33 @@ export type GameMode =
   | 'draw_guess'
   | 'draw_custom'
   | 'word_guess'
+  | 'bomb_defusal'
   | 'quest_station'
-  | 'quest_cipher';
+  | 'quest_cipher'
+  | 'quest_bunker'
+  | 'quest_observatory';
+
+export type EscapeQuestId =
+  | 'quest_station'
+  | 'quest_cipher'
+  | 'quest_bunker'
+  | 'quest_observatory';
+
+export const QUEST_MODE_IDS: EscapeQuestId[] = [
+  'quest_station',
+  'quest_cipher',
+  'quest_bunker',
+  'quest_observatory',
+];
+
+export function isQuestMode(mode: GameMode): mode is EscapeQuestId {
+  return (
+    mode === 'quest_station' ||
+    mode === 'quest_cipher' ||
+    mode === 'quest_bunker' ||
+    mode === 'quest_observatory'
+  );
+}
 
 export type RoomStatus =
   | 'lobby'
@@ -56,6 +81,8 @@ export interface RoomSettings {
   wordCategory: 'all' | 'planimetry' | 'stereometry' | 'algebra';
   wordMaxMistakes: number;
   wordCompetitiveFirst: boolean;
+  // Bomb Defusal specifics
+  bombStrikes: number; // allowed mistakes before detonation (1..5)
 }
 
 export type DiagramSpec =
@@ -175,7 +202,17 @@ export type EscapeClueVisual =
   | 'tangent_ruler'
   | 'cylinder_blueprint'
   | 'magic_grid'
-  | 'perimeter_tile';
+  | 'perimeter_tile'
+  | 'bunker_valve'
+  | 'orthogonal_signals'
+  | 'reliability_bars'
+  | 'safe_power'
+  | 'heating_derivative'
+  | 'right_triangle_13'
+  | 'log_luminosity'
+  | 'trajectory_triangle'
+  | 'parabola_min'
+  | 'pendulum_period';
 
 export type EscapeItemIcon = 'key' | 'screwdriver' | 'uv' | 'fuse' | 'magnet';
 
@@ -285,11 +322,17 @@ export type EscapeRoomTheme =
   | 'station_reactor'
   | 'cipher_study'
   | 'cipher_drafting'
-  | 'cipher_vault';
+  | 'cipher_vault'
+  | 'bunker_entry'
+  | 'bunker_comms'
+  | 'bunker_core'
+  | 'obs_dome'
+  | 'obs_archive'
+  | 'obs_pendulum';
 
 export interface EscapeRoomDefinition {
   id: string;
-  questId: 'quest_station' | 'quest_cipher';
+  questId: EscapeQuestId;
   roomNumber: number;
   theme: EscapeRoomTheme;
   locationCode: string;
@@ -309,7 +352,7 @@ export type EscapeObjectPublic = Omit<
 
 export interface EscapeRoomPublic {
   id: string;
-  questId: 'quest_station' | 'quest_cipher';
+  questId: EscapeQuestId;
   roomNumber: number;
   theme: EscapeRoomTheme;
   locationCode: string;
@@ -319,12 +362,67 @@ export interface EscapeRoomPublic {
   objects: EscapeObjectPublic[];
 }
 
+export interface EscapeAlarmPublic {
+  id: string;
+  title: string;
+  prompt: string;
+  options: string[];
+  triggeredAt: number;
+  endsAt: number;
+}
+
 export interface EscapeActionFeedback {
   id: string;
   text: string;
   tone: 'info' | 'success' | 'error';
   lockId?: string;
   timestamp: number;
+}
+
+export type BombModuleType = 'wires' | 'button' | 'switches' | 'dial' | 'symbols';
+
+export interface BombActionOption {
+  id: string;
+  label: string;
+  color?: 'red' | 'blue' | 'emerald' | 'amber' | 'slate';
+  symbol?: string;
+  sublabel?: string;
+}
+
+export interface BombManualRule {
+  answerKey: string;
+  instruction: string;
+}
+
+export interface BombModulePublic {
+  id: string;
+  type: BombModuleType;
+  serialTag: string;
+  title: string;
+  mathPrompt: string;
+  actions: BombActionOption[];
+  defused: boolean;
+  failedAttempts: number;
+}
+
+export interface BombManualSection {
+  moduleId: string;
+  type: BombModuleType;
+  serialTag: string;
+  title: string;
+  rules: BombManualRule[];
+}
+
+export interface BombStatePublic {
+  bombExpertId: string | null;
+  strikesLeft: number;
+  maxStrikes: number;
+  activeModuleIndex: number;
+  modules: BombModulePublic[];
+  manual: BombManualSection[] | null;
+  lastActionText: string | null;
+  lastActionTone: 'info' | 'success' | 'error' | null;
+  outcome: 'active' | 'defused' | 'exploded' | null;
 }
 
 export interface EgeQuestion {
@@ -428,6 +526,8 @@ export interface RoundRevealInfo {
   questTeamSuccess?: boolean;
   questOutcomeText?: string;
   questLifeLost?: boolean;
+  // Bomb defusal reveal field
+  bombOutcome?: 'defused' | 'exploded';
 }
 
 export interface RoomPublicState {
@@ -456,9 +556,12 @@ export interface RoomPublicState {
   escapeNoteDrafts: Record<string, string>;
   escapeLockVotes: Record<string, Record<string, string>>;
   escapeLastAction: EscapeActionFeedback | null;
+  escapeAlarm: EscapeAlarmPublic | null;
   questLivesLeft: number;
   questMaxLives: number;
   questOutcome: 'active' | 'victory' | 'failed' | null;
+  // Bomb Defusal Co-op state
+  bombState: BombStatePublic | null;
   // Draw & Guess / Draw Custom state
   drawerId: string | null;
   drawCategoryLabel: string | null;

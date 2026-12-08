@@ -15,8 +15,13 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { EGE_QUESTIONS, EGE_TASK_CATEGORIES } from '../shared/egeData';
-import { GameMode, RoomSettings } from '../shared/types';
-import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
+import { GameMode, RoomSettings, isQuestMode } from '../shared/types';
+import {
+  ACCENT_TOKENS,
+  COMPETITIVE_MODE_ORDER,
+  GAME_MODES_META,
+  QUEST_MODE_ORDER,
+} from '../utils/theme';
 import { EGE_TASK_ICONS, GAME_MODE_ICONS } from './EgeIcons';
 
 interface Props {
@@ -58,6 +63,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   wordMaxMistakes: 7,
   wordCompetitiveFirst: true,
   questLives: 3,
+  bombStrikes: 3,
 };
 
 export function getEffectiveTopicSelection(settings: RoomSettings): {
@@ -100,8 +106,8 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
     settings.mode === 'sync_blitz' ||
     settings.mode === 'open_duel' ||
     settings.mode === 'survival_knockout';
-  const isQuestMode =
-    settings.mode === 'quest_station' || settings.mode === 'quest_cipher';
+  const questMode = isQuestMode(settings.mode);
+  const isBombMode = settings.mode === 'bomb_defusal';
 
   const { enabledTasks, enabledSubtopics } = getEffectiveTopicSelection(settings);
   const enabledTaskSet = new Set(enabledTasks);
@@ -249,7 +255,15 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
       patch.roundsCount = 6;
       patch.timePerRoundSec = 60;
       patch.hideLiveLeaderboard = true;
-    } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+    } else if (mode === 'bomb_defusal') {
+      patch.correctPoints = 10;
+      patch.wrongPenalty = -3;
+      patch.timeoutPenalty = -5;
+      patch.roundsCount = 3;
+      patch.timePerRoundSec = 120;
+      patch.bombStrikes = 3;
+      patch.hideLiveLeaderboard = false;
+    } else if (isQuestMode(mode)) {
       patch.correctPoints = 15;
       patch.wrongPenalty = -5;
       patch.timeoutPenalty = -5;
@@ -267,42 +281,81 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
 
   return (
     <div className="space-y-5">
-      {/* Mode Selection Grid (shown in Lobby, hidden in Stage 2 of Create Modal) */}
+      {/* Mode Selection Grid (Separated into Competitive Modes & Escape Quests) */}
       {!hideModeGrid && (
-        <div>
-          <label className="block text-sm font-semibold text-slate-900 mb-2.5">
-            Режим игры
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            {(Object.keys(GAME_MODES_META) as GameMode[]).map((modeKey) => {
-              const meta = GAME_MODES_META[modeKey];
-              const token = ACCENT_TOKENS[meta.accent];
-              const active = settings.mode === modeKey;
-              return (
-                <button
-                  key={modeKey}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => handleModeSelect(modeKey)}
-                  className={`text-left p-3 rounded-xl border transition-all duration-150 active:scale-[0.98] cursor-pointer ${
-                    active
-                      ? `${token.bgSoft} ${token.border} ring-1 ring-inset ring-current ${token.text}`
-                      : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
-                  } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
-                >
-                  <div className="flex items-center gap-2.5 font-semibold text-sm">
-                    <span
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                        active ? `${token.bg} text-white` : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {GAME_MODE_ICONS[modeKey]}
-                    </span>
-                    <span className="truncate">{meta.title}</span>
-                  </div>
-                </button>
-              );
-            })}
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-semibold text-slate-900 mb-2">
+              Игровые режимы
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {COMPETITIVE_MODE_ORDER.map((modeKey) => {
+                const meta = GAME_MODES_META[modeKey];
+                const token = ACCENT_TOKENS[meta.accent];
+                const active = settings.mode === modeKey;
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleModeSelect(modeKey)}
+                    className={`text-left p-2.5 rounded-xl border transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                      active
+                        ? `${token.bgSoft} ${token.border} ring-1 ring-inset ring-current ${token.text}`
+                        : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
+                    } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  >
+                    <div className="flex items-center gap-2.5 font-semibold text-xs sm:text-sm">
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                          active ? `${token.bg} text-white` : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {GAME_MODE_ICONS[modeKey]}
+                      </span>
+                      <span className="truncate">{meta.title}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-slate-900 mb-2">
+              Интерактивные квесты (Escape Room)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {QUEST_MODE_ORDER.map((modeKey) => {
+                const meta = GAME_MODES_META[modeKey];
+                const token = ACCENT_TOKENS[meta.accent];
+                const active = settings.mode === modeKey;
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleModeSelect(modeKey)}
+                    className={`text-left p-2.5 rounded-xl border transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 border-amber-400 text-amber-200 ring-1 ring-amber-400/50'
+                        : 'bg-slate-950/95 border-slate-800 hover:border-slate-600 text-slate-100'
+                    } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  >
+                    <div className="flex items-center gap-2.5 font-semibold text-xs sm:text-sm">
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                          active ? `${token.bg} text-white` : 'bg-slate-800 text-amber-300'
+                        }`}
+                      >
+                        {GAME_MODE_ICONS[modeKey]}
+                      </span>
+                      <span className="truncate">{meta.title}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -706,36 +759,42 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
               <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <Hash className="w-3.5 h-3.5 text-slate-500" />
                 <span>
-                  {isQuestMode
+                  {questMode
                     ? 'Комнат в квесте'
-                    : settings.mode === 'speed_quiz'
-                      ? 'Заданий'
-                      : 'Раундов'}
+                    : isBombMode
+                      ? 'Бомб в матче'
+                      : settings.mode === 'speed_quiz'
+                        ? 'Заданий'
+                        : 'Раундов'}
                 </span>
               </label>
               <span className="font-mono text-xs font-bold text-slate-900 tabular-nums">
-                {isQuestMode
+                {questMode
                   ? Math.min(3, Math.max(1, settings.roundsCount))
-                  : settings.roundsCount}
+                  : isBombMode
+                    ? Math.min(5, Math.max(1, settings.roundsCount))
+                    : settings.roundsCount}
               </span>
             </div>
             <input
               type="range"
-              min={isQuestMode ? 1 : 3}
-              max={isQuestMode ? 3 : 20}
+              min={questMode || isBombMode ? 1 : 3}
+              max={questMode ? 3 : isBombMode ? 5 : 20}
               disabled={disabled}
               value={
-                isQuestMode
+                questMode
                   ? Math.min(3, Math.max(1, settings.roundsCount))
-                  : settings.roundsCount
+                  : isBombMode
+                    ? Math.min(5, Math.max(1, settings.roundsCount))
+                    : settings.roundsCount
               }
               onChange={(e) => update({ roundsCount: Number(e.target.value) })}
               className="w-full accent-slate-900 cursor-pointer"
             />
             <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-              <span>{isQuestMode ? '1' : '3'}</span>
-              <span>{isQuestMode ? '2' : '10'}</span>
-              <span>{isQuestMode ? '3' : '20'}</span>
+              <span>{questMode || isBombMode ? '1' : '3'}</span>
+              <span>{questMode ? '2' : isBombMode ? '3' : '10'}</span>
+              <span>{questMode ? '3' : isBombMode ? '5' : '20'}</span>
             </div>
           </div>
 
@@ -869,7 +928,8 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
         {(settings.mode === 'speed_quiz' ||
           settings.mode === 'sync_blitz' ||
           settings.mode === 'true_false_blitz' ||
-          isQuestMode) && (
+          questMode ||
+          isBombMode) && (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
             <span className="text-xs font-medium text-slate-700">
               Бонус за серию верных (+2 б.)
@@ -884,7 +944,7 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
           </div>
         )}
 
-        {isQuestMode && (
+        {questMode && (
           <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
               <Heart className="w-3.5 h-3.5 text-red-600" />
@@ -904,6 +964,32 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
                   }`}
                 >
                   {lives}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isBombMode && (
+          <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+              <span>Запас до взрыва (ошибок):</span>
+            </span>
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((strikes) => (
+                <button
+                  key={strikes}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ bombStrikes: strikes })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                    settings.bombStrikes === strikes
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {strikes}
                 </button>
               ))}
             </div>

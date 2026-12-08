@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AnimalId, getAnimalMeta } from '../shared/animals';
-import { RoomPublicState, RoomSettings } from '../shared/types';
+import { RoomPublicState, RoomSettings, isQuestMode } from '../shared/types';
 import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
 import { EGE_TASK_CATEGORIES } from '../shared/egeData';
 import { RoomSettingsEditor, getEffectiveTopicSelection } from './RoomSettingsEditor';
@@ -189,12 +189,19 @@ export const LobbyView: React.FC<Props> = ({
                     </div>
                   </div>
                 )}
-                {(room.settings.mode === 'quest_station' ||
-                  room.settings.mode === 'quest_cipher') && (
+                {isQuestMode(room.settings.mode) && (
                   <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
                     <div className="text-xs text-slate-500 mb-1">Жизни отряда (квест)</div>
                     <div className="font-semibold text-red-600 tabular-nums">
                       {room.settings.questLives} ❤️ · {Math.min(3, Math.max(1, room.settings.roundsCount))} комн.
+                    </div>
+                  </div>
+                )}
+                {room.settings.mode === 'bomb_defusal' && (
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                    <div className="text-xs text-slate-500 mb-1">Сапёрское дело</div>
+                    <div className="font-semibold text-red-600 tabular-nums">
+                      До {room.settings.bombStrikes} ошибок · {Math.min(5, Math.max(1, room.settings.roundsCount))} бомб
                     </div>
                   </div>
                 )}

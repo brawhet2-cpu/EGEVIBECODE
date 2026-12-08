@@ -9,7 +9,7 @@ import {
   XCircle,
   Crown,
 } from 'lucide-react';
-import { PlayerPublicState, RoomPublicState } from '../shared/types';
+import { PlayerPublicState, RoomPublicState, isQuestMode } from '../shared/types';
 import { getAnimalMeta } from '../shared/animals';
 import { GAME_MODES_META } from '../utils/theme';
 import { soundEngine } from '../utils/sound';
@@ -372,8 +372,7 @@ export const ResultsView: React.FC<Props> = ({
             {headlineText}
           </h1>
 
-          {(room.settings.mode === 'quest_station' ||
-            room.settings.mode === 'quest_cipher') && (
+          {isQuestMode(room.settings.mode) && (
             <div
               className={`mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold ${
                 room.questOutcome === 'failed'
@@ -392,6 +391,28 @@ export const ResultsView: React.FC<Props> = ({
                   <span>
                     Миссия выполнена · Осталось жизней: {room.questLivesLeft} / {room.questMaxLives} ❤️
                   </span>
+                </>
+              )}
+            </div>
+          )}
+
+          {room.settings.mode === 'bomb_defusal' && room.bombState && (
+            <div
+              className={`mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold ${
+                room.bombState.outcome === 'exploded'
+                  ? 'bg-red-950/75 border-red-700/80 text-red-200'
+                  : 'bg-emerald-950/75 border-emerald-700/80 text-emerald-200'
+              }`}
+            >
+              {room.bombState.outcome === 'exploded' ? (
+                <>
+                  <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>Финальная бомба взорвалась</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Бомба обезврежена · Отряд справился с задачей</span>
                 </>
               )}
             </div>

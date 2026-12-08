@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Crown, Flame, CheckCircle2, Trophy, UserCheck, Pencil, Heart, Skull } from 'lucide-react';
-import { GameMode, PlayerPublicState } from '../shared/types';
+import { GameMode, PlayerPublicState, isQuestMode } from '../shared/types';
 import { AnimalAvatar } from './AnimalAvatar';
 
 interface Props {
@@ -105,8 +105,7 @@ export const LeaderboardPanel: React.FC<Props> = React.memo(({
                       {(mode === 'sync_blitz' ||
                         mode === 'survival_knockout' ||
                         mode === 'true_false_blitz' ||
-                        mode === 'quest_station' ||
-                        mode === 'quest_cipher') &&
+                        isQuestMode(mode)) &&
                         p.answeredCurrentRound &&
                         !p.eliminated && (
                           <>
