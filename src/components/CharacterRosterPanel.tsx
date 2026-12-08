@@ -21,7 +21,11 @@ export const CharacterRosterPanel: React.FC<Props> = React.memo(({
 }) => {
   const isDrawMode = mode === 'draw_guess' || mode === 'draw_custom';
   const isSyncLike =
-    mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz';
+    mode === 'sync_blitz' ||
+    mode === 'survival_knockout' ||
+    mode === 'true_false_blitz' ||
+    mode === 'quest_station' ||
+    mode === 'quest_cipher';
 
   return (
     <div className="surface-card rounded-2xl overflow-hidden">

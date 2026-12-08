@@ -96,7 +96,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
                 </h1>
 
                 <p className="mt-4 text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
-                  Выбирайте любые задания №1–№12 и теорию, запускайте комнаты по коду доступа и соревнуйтесь с одноклассниками в 8 режимах.
+                  Выбирайте любые задания №1–№12 и теорию, запускайте комнаты по коду доступа и соревнуйтесь с одноклассниками в 10 режимах, включая point-and-click квесты (Escape Room).
                 </p>
 
                 {/* Two Tactile Primary CTAs */}
@@ -276,7 +276,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
               </div>
               <div className="flex items-center gap-2 text-slate-200">
                 <Gamepad2 className="w-4 h-4 text-violet-400 shrink-0" />
-                <span className="font-semibold">8 режимов дуэлей</span>
+                <span className="font-semibold">10 режимов и квесты</span>
               </div>
               <div className="flex items-center gap-2 text-slate-200">
                 <Timer className="w-4 h-4 text-amber-400 shrink-0" />
@@ -303,7 +303,7 @@ export const HomeView: React.FC<Props> = ({ onOpenCreate, onOpenJoin }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             {(Object.keys(GAME_MODES_META) as GameMode[]).map((modeKey) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];

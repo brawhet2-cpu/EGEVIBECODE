@@ -6,6 +6,7 @@ import {
   WordGuessItem,
 } from './types';
 import { EXTRA_EGE_AND_THEORY_QUESTIONS } from './egeExtraQuestions';
+import { FIPI_EXPANSION_QUESTIONS } from './egeFipiExpansion';
 export { TRUE_FALSE_ITEMS } from './trueFalseData';
 
 export const EGE_TASK_CATEGORIES: EgeTaskCategoryMeta[] = [
@@ -1803,6 +1804,7 @@ const BASE_EGE_QUESTIONS: EgeQuestion[] = [
 export const EGE_QUESTIONS: EgeQuestion[] = [
   ...BASE_EGE_QUESTIONS,
   ...EXTRA_EGE_AND_THEORY_QUESTIONS,
+  ...FIPI_EXPANSION_QUESTIONS,
 ];
 
 export const DRAW_PROMPTS: DrawPromptItem[] = [
@@ -2225,29 +2227,75 @@ export function selectEgeQuestions(
       : EGE_QUESTIONS.filter((q) => q.taskNumber !== 0);
   }
 
-  // Prioritize questions NOT yet used in this room session so tasks don't repeat
-  const freshPool =
-    excludeBaseIds && excludeBaseIds.size > 0
-      ? pool.filter((q) => !excludeBaseIds.has(q.id))
-      : pool;
-
-  let selected: EgeQuestion[] = [];
-  if (freshPool.length > 0) {
-    selected.push(...shuffleArray(freshPool));
-  }
-
-  while (selected.length < count) {
-    const usedInPick = new Set(selected.map((s) => s.id));
-    const remainingPool = pool.filter((q) => !usedInPick.has(q.id));
-    if (remainingPool.length > 0) {
-      selected = selected.concat(shuffleArray(remainingPool));
+  // Stratified round-robin selection across enabled taskNumbers so no single topic dominates
+  const byTask = new Map<number, EgeQuestion[]>();
+  for (const q of pool) {
+    const arr = byTask.get(q.taskNumber);
+    if (arr) {
+      arr.push(q);
     } else {
-      selected = selected.concat(shuffleArray(pool));
+      byTask.set(q.taskNumber, [q]);
     }
   }
-  selected = selected.slice(0, count);
 
-  return selected.map((q, idx) => ({
+  // Inside each taskNumber bucket, prioritize questions NOT yet seen in this room session
+  const bucketQueues = new Map<number, EgeQuestion[]>();
+  for (const [taskNum, items] of byTask.entries()) {
+    const fresh =
+      excludeBaseIds && excludeBaseIds.size > 0
+        ? items.filter((q) => !excludeBaseIds.has(q.id))
+        : items;
+    const seen =
+      excludeBaseIds && excludeBaseIds.size > 0
+        ? items.filter((q) => excludeBaseIds.has(q.id))
+        : [];
+    bucketQueues.set(taskNum, [...shuffleArray(fresh), ...shuffleArray(seen)]);
+  }
+
+  const taskNumbers = Array.from(bucketQueues.keys());
+  const selected: EgeQuestion[] = [];
+  const usedIdsThisMatch = new Set<string>();
+
+  // Deal one question per active taskNumber per pass (shuffled pass order)
+  while (selected.length < count && taskNumbers.length > 0) {
+    const passOrder = shuffleArray(taskNumbers);
+    let progressed = false;
+
+    for (const tNum of passOrder) {
+      if (selected.length >= count) break;
+      const queue = bucketQueues.get(tNum);
+      if (!queue) continue;
+
+      let picked: EgeQuestion | undefined;
+      while (queue.length > 0) {
+        const candidate = queue.shift()!;
+        if (!usedIdsThisMatch.has(candidate.id)) {
+          picked = candidate;
+          break;
+        }
+      }
+
+      if (picked) {
+        usedIdsThisMatch.add(picked.id);
+        selected.push(picked);
+        progressed = true;
+      }
+    }
+
+    // If all unique questions in all enabled buckets were exhausted before reaching count,
+    // reset per-bucket queues to keep dealing evenly without topic skew
+    if (!progressed) {
+      usedIdsThisMatch.clear();
+      for (const [taskNum, items] of byTask.entries()) {
+        bucketQueues.set(taskNum, shuffleArray(items));
+      }
+    }
+  }
+
+  // Shuffle final playback order slightly while keeping the stratified counts exact
+  const finalPicked = shuffleArray(selected);
+
+  return finalPicked.map((q, idx) => ({
     ...q,
     id: `${q.id}#${idx}`,
     options: shuffleOptions ? shuffleArray(q.options) : [...q.options],

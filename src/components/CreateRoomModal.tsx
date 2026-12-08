@@ -33,6 +33,8 @@ const MODE_ORDER: GameMode[] = [
   'draw_guess',
   'draw_custom',
   'word_guess',
+  'quest_station',
+  'quest_cipher',
 ];
 
 export const CreateRoomModal: React.FC<Props> = ({
@@ -47,9 +49,21 @@ export const CreateRoomModal: React.FC<Props> = ({
   );
   const [playerName, setPlayerName] = useState('Капитан');
   const [playerAnimal, setPlayerAnimal] = useState<AnimalId>('fox');
-  const [settings, setSettings] = useState<RoomSettings>({
-    ...DEFAULT_ROOM_SETTINGS,
-    ...initialSettings,
+  const [settings, setSettings] = useState<RoomSettings>(() => {
+    const base = { ...DEFAULT_ROOM_SETTINGS, ...initialSettings };
+    if (
+      (base.mode === 'quest_station' || base.mode === 'quest_cipher') &&
+      initialSettings?.roundsCount === undefined
+    ) {
+      base.correctPoints = 15;
+      base.wrongPenalty = -5;
+      base.timeoutPenalty = -5;
+      base.roundsCount = 3;
+      base.timePerRoundSec = 180;
+      base.questLives = 3;
+      base.hideLiveLeaderboard = false;
+    }
+    return base;
   });
 
   const applyModeDefaults = (mode: GameMode) => {
@@ -100,6 +114,14 @@ export const CreateRoomModal: React.FC<Props> = ({
       patch.roundsCount = 6;
       patch.timePerRoundSec = 60;
       patch.hideLiveLeaderboard = true;
+    } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+      patch.correctPoints = 15;
+      patch.wrongPenalty = -5;
+      patch.timeoutPenalty = -5;
+      patch.roundsCount = 3;
+      patch.timePerRoundSec = 180;
+      patch.questLives = 3;
+      patch.hideLiveLeaderboard = false;
     }
     setSettings((prev) => ({ ...prev, ...patch }));
   };
@@ -150,7 +172,7 @@ export const CreateRoomModal: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full items-stretch justify-items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 w-full items-stretch justify-items-center">
             {MODE_ORDER.map((modeKey) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];

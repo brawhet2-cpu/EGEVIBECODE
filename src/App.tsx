@@ -18,6 +18,7 @@ import { DrawGuessView } from './components/modes/DrawGuessView';
 import { WordGuessView } from './components/modes/WordGuessView';
 import { SurvivalView } from './components/modes/SurvivalView';
 import { TrueFalseView } from './components/modes/TrueFalseView';
+import { EscapeRoomView } from './components/modes/EscapeRoomView';
 import { soundEngine } from './utils/sound';
 import { ACCENT_TOKENS, GAME_MODES_META } from './utils/theme';
 
@@ -284,6 +285,30 @@ export default function App() {
                   wordAlert={wordAlert}
                   onGuessLetter={(letter) => send('word:guess_letter', { letter })}
                   onGuessFull={(text) => send('word:guess_full', { text })}
+                />
+              )}
+
+              {(room.settings.mode === 'quest_station' ||
+                room.settings.mode === 'quest_cipher') && (
+                <EscapeRoomView
+                  room={room}
+                  me={me}
+                  isHost={isHost}
+                  onInteract={(objectId, useItemId) =>
+                    send('escape:interact', { objectId, useItemId })
+                  }
+                  onFocusObject={(objectId) =>
+                    send('escape:focus', { objectId })
+                  }
+                  onSetDraft={(noteId, digit) =>
+                    send('escape:set_draft', { noteId, digit })
+                  }
+                  onVoteLock={(lockObjectId, code) =>
+                    send('escape:lock_vote', { lockObjectId, code })
+                  }
+                  onForceLock={(lockObjectId) =>
+                    send('escape:lock_force', { lockObjectId })
+                  }
                 />
               )}
             </div>

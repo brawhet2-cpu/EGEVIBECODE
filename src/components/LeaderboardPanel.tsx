@@ -104,7 +104,9 @@ export const LeaderboardPanel: React.FC<Props> = React.memo(({
                       )}
                       {(mode === 'sync_blitz' ||
                         mode === 'survival_knockout' ||
-                        mode === 'true_false_blitz') &&
+                        mode === 'true_false_blitz' ||
+                        mode === 'quest_station' ||
+                        mode === 'quest_cipher') &&
                         p.answeredCurrentRound &&
                         !p.eliminated && (
                           <>

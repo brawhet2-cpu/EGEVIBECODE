@@ -8,7 +8,9 @@ export type GameMode =
   | 'true_false_blitz'
   | 'draw_guess'
   | 'draw_custom'
-  | 'word_guess';
+  | 'word_guess'
+  | 'quest_station'
+  | 'quest_cipher';
 
 export type RoomStatus =
   | 'lobby'
@@ -41,10 +43,11 @@ export interface RoomSettings {
   timeoutPenalty: number; // 0 or negative if player fails to answer before timer expires
   hideLiveLeaderboard: boolean; // hide live scores during match, show animal roster instead
   shuffleOptions: boolean; // speed_quiz
-  earlyRevealOnAllAnswered: boolean; // sync_blitz / survival_knockout / true_false_blitz
+  earlyRevealOnAllAnswered: boolean; // sync_blitz / survival_knockout / true_false_blitz / quest
   streakBonus: boolean; // sync_blitz & speed_quiz & true_false_blitz
   cooldownAfterWrongSec: number; // open_duel
   survivalLives: number; // starting lives for survival_knockout (1..5)
+  questLives: number; // team lives for interactive quest modes (1..5)
   // Draw & Guess specifics
   drawCategory: 'all' | 'geometry' | 'algebra';
   drawAutoHints: boolean;
@@ -106,6 +109,223 @@ export type DiagramSpec =
       hLabel?: string;
       caption?: string;
     };
+
+export type EscapeObjectKind =
+  | 'container'
+  | 'note'
+  | 'item'
+  | 'uv_surface'
+  | 'puzzle'
+  | 'exit_door';
+
+export type EscapeAnimationType =
+  | 'drawer'
+  | 'cabinet'
+  | 'slide'
+  | 'vent'
+  | 'hatch'
+  | 'lid'
+  | 'uv_glow'
+  | 'door'
+  | 'none';
+
+export type EscapeVisualProp =
+  | 'drawer'
+  | 'cabinet'
+  | 'clock'
+  | 'safe'
+  | 'blueprint'
+  | 'bookshelf'
+  | 'chalkboard'
+  | 'mirror'
+  | 'vent'
+  | 'hatch'
+  | 'toolbox'
+  | 'briefcase'
+  | 'casket'
+  | 'lamp'
+  | 'uv_panel'
+  | 'terminal'
+  | 'breaker_box'
+  | 'scale'
+  | 'laser_table'
+  | 'tablet'
+  | 'monitor'
+  | 'led_rack'
+  | 'gauge'
+  | 'plaque'
+  | 'protractor'
+  | 'radar'
+  | 'ledger'
+  | 'pipe_tag'
+  | 'door_scifi'
+  | 'door_wood'
+  | 'door_vault';
+
+export type EscapeClueVisual =
+  | 'vector_perp'
+  | 'decay_bars'
+  | 'magic_leds'
+  | 'pressure_gauge'
+  | 'uv_vectors'
+  | 'pipe_conduit'
+  | 'radar_triangle'
+  | 'trapezoid_etch'
+  | 'protractor_angle'
+  | 'tangent_ruler'
+  | 'cylinder_blueprint'
+  | 'magic_grid'
+  | 'perimeter_tile';
+
+export type EscapeItemIcon = 'key' | 'screwdriver' | 'uv' | 'fuse' | 'magnet';
+
+export interface EscapeInventoryItem {
+  itemId: string;
+  name: string;
+  icon: EscapeItemIcon;
+  description: string;
+}
+
+export interface EscapeNoteData {
+  badge: string;
+  title: string;
+  digitPosition: string;
+  puzzleText: string;
+  paperTone: 'grid' | 'parchment' | 'blueprint' | 'sticky' | 'screen' | 'brass';
+  visualScheme?: EscapeClueVisual;
+  explanation: string;
+}
+
+export type EscapePuzzleSpec =
+  | {
+      kind: 'circuit_logic';
+      title: string;
+      digitPosition: string;
+      prompt: string;
+      targetSum: number;
+      requiredCount?: number;
+      relays: { id: string; label: string; expr: string; value: number }[];
+      rewardDigit?: string;
+    }
+  | {
+      kind: 'balance_scale';
+      title: string;
+      digitPosition: string;
+      prompt: string;
+      scales: { left: string[]; right: string[] }[];
+      questionLeft: string[];
+      choices: { id: string; label: string }[];
+      rewardDigit?: string;
+    }
+  | {
+      kind: 'laser_grid';
+      title: string;
+      digitPosition: string;
+      prompt: string;
+      gridSize: number;
+      emitter: { r: number; c: number; dir: 'R' | 'D' };
+      sensor: { r: number; c: number };
+      blocks: [number, number][];
+      fixedMirrors: { r: number; c: number; type: '/' | '\\' }[];
+      slots: { id: string; r: number; c: number; label: string }[];
+      choices: { id: string; label: string; mirrors: Record<string, '/' | '\\'> }[];
+      rewardDigit?: string;
+    }
+  | {
+      kind: 'graph_calibrate';
+      title: string;
+      digitPosition: string;
+      prompt: string;
+      fnLabel: string;
+      paramName: string;
+      targetPoint: [number, number];
+      options: { id: string; label: string; value: number; points: [number, number][] }[];
+      rewardDigit?: string;
+    }
+  | {
+      kind: 'clock_dial';
+      title: string;
+      digitPosition: string;
+      prompt: string;
+      mode: 'clock' | 'trig';
+      choices: { id: string; label: string; angleDeg: number }[];
+      rewardDigit?: string;
+    };
+
+export interface EscapeObject {
+  id: string;
+  kind: EscapeObjectKind;
+  visualProp?: EscapeVisualProp;
+  label: string;
+  hintText?: string;
+  animation: EscapeAnimationType;
+  /** Position & size in percentage (0..100) inside the 16:10 room scene */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  visibleInitially: boolean;
+  revealedByObjectId?: string;
+  lockedUntilObjectId?: string;
+  requiresItemId?: string;
+  requiresItemLabel?: string;
+  lockDigits?: number;
+  lockTitle?: string;
+  lockCode?: string;
+  noteData?: EscapeNoteData;
+  puzzleData?: EscapePuzzleSpec;
+  puzzleSolution?: string;
+  puzzleExplanation?: string;
+  itemData?: EscapeInventoryItem;
+}
+
+export type EscapeRoomTheme =
+  | 'station_airlock'
+  | 'station_lab'
+  | 'station_reactor'
+  | 'cipher_study'
+  | 'cipher_drafting'
+  | 'cipher_vault';
+
+export interface EscapeRoomDefinition {
+  id: string;
+  questId: 'quest_station' | 'quest_cipher';
+  roomNumber: number;
+  theme: EscapeRoomTheme;
+  locationCode: string;
+  title: string;
+  subtitle: string;
+  introText: string;
+  successOutcome: string;
+  objects: EscapeObject[];
+}
+
+export type EscapeObjectPublic = Omit<
+  EscapeObject,
+  'lockCode' | 'noteData' | 'puzzleSolution' | 'puzzleExplanation'
+> & {
+  noteData?: Omit<EscapeNoteData, 'explanation'>;
+};
+
+export interface EscapeRoomPublic {
+  id: string;
+  questId: 'quest_station' | 'quest_cipher';
+  roomNumber: number;
+  theme: EscapeRoomTheme;
+  locationCode: string;
+  title: string;
+  subtitle: string;
+  introText: string;
+  objects: EscapeObjectPublic[];
+}
+
+export interface EscapeActionFeedback {
+  id: string;
+  text: string;
+  tone: 'info' | 'success' | 'error';
+  lockId?: string;
+  timestamp: number;
+}
 
 export interface EgeQuestion {
   id: string;
@@ -184,7 +404,7 @@ export interface PlayerPublicState {
   speedIndex: number;
   speedFinished: boolean;
   speedQuestionEndsAt: number;
-  // Sync blitz / Open duel / Survival / TrueFalse per-round flags
+  // Sync blitz / Open duel / Survival / TrueFalse / Quest per-round flags
   answeredCurrentRound: boolean;
   lastAnswerCorrect: boolean | null;
   cooldownUntil: number;
@@ -203,6 +423,11 @@ export interface RoundRevealInfo {
   winnerId?: string;
   winnerName?: string;
   playerResults?: Record<string, { answered: boolean; correct: boolean; choice?: string }>;
+  // Quest collective voting reveal fields
+  questChosenId?: string | null;
+  questTeamSuccess?: boolean;
+  questOutcomeText?: string;
+  questLifeLost?: boolean;
 }
 
 export interface RoomPublicState {
@@ -223,6 +448,17 @@ export interface RoomPublicState {
   speedQuestions: Omit<EgeQuestion, 'correctAnswer' | 'acceptableAnswers' | 'explanation'>[];
   // True/False Blitz statement
   trueFalseStatement: Omit<TrueFalseItem, 'isTrue' | 'explanation'> | null;
+  // Interactive Escape Room Quest state
+  escapeRoom: EscapeRoomPublic | null;
+  escapeActiveObjectId: string | null;
+  escapeOpenedIds: string[];
+  escapeInventory: EscapeInventoryItem[];
+  escapeNoteDrafts: Record<string, string>;
+  escapeLockVotes: Record<string, Record<string, string>>;
+  escapeLastAction: EscapeActionFeedback | null;
+  questLivesLeft: number;
+  questMaxLives: number;
+  questOutcome: 'active' | 'victory' | 'failed' | null;
   // Draw & Guess / Draw Custom state
   drawerId: string | null;
   drawCategoryLabel: string | null;

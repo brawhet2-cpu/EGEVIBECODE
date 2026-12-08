@@ -57,6 +57,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   wordCategory: 'all',
   wordMaxMistakes: 7,
   wordCompetitiveFirst: true,
+  questLives: 3,
 };
 
 export function getEffectiveTopicSelection(settings: RoomSettings): {
@@ -99,6 +100,8 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
     settings.mode === 'sync_blitz' ||
     settings.mode === 'open_duel' ||
     settings.mode === 'survival_knockout';
+  const isQuestMode =
+    settings.mode === 'quest_station' || settings.mode === 'quest_cipher';
 
   const { enabledTasks, enabledSubtopics } = getEffectiveTopicSelection(settings);
   const enabledTaskSet = new Set(enabledTasks);
@@ -246,6 +249,15 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
       patch.roundsCount = 6;
       patch.timePerRoundSec = 60;
       patch.hideLiveLeaderboard = true;
+    } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+      patch.correctPoints = 15;
+      patch.wrongPenalty = -5;
+      patch.timeoutPenalty = -5;
+      patch.roundsCount = 3;
+      patch.timePerRoundSec = 180;
+      patch.questLives = 3;
+      patch.hideLiveLeaderboard = false;
+      patch.earlyRevealOnAllAnswered = true;
     }
     update(patch);
   };
@@ -261,7 +273,7 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
           <label className="block text-sm font-semibold text-slate-900 mb-2.5">
             Режим игры
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
             {(Object.keys(GAME_MODES_META) as GameMode[]).map((modeKey) => {
               const meta = GAME_MODES_META[modeKey];
               const token = ACCENT_TOKENS[meta.accent];
@@ -693,25 +705,37 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <Hash className="w-3.5 h-3.5 text-slate-500" />
-                <span>{settings.mode === 'speed_quiz' ? 'Заданий' : 'Раундов'}</span>
+                <span>
+                  {isQuestMode
+                    ? 'Комнат в квесте'
+                    : settings.mode === 'speed_quiz'
+                      ? 'Заданий'
+                      : 'Раундов'}
+                </span>
               </label>
               <span className="font-mono text-xs font-bold text-slate-900 tabular-nums">
-                {settings.roundsCount}
+                {isQuestMode
+                  ? Math.min(3, Math.max(1, settings.roundsCount))
+                  : settings.roundsCount}
               </span>
             </div>
             <input
               type="range"
-              min={3}
-              max={20}
+              min={isQuestMode ? 1 : 3}
+              max={isQuestMode ? 3 : 20}
               disabled={disabled}
-              value={settings.roundsCount}
+              value={
+                isQuestMode
+                  ? Math.min(3, Math.max(1, settings.roundsCount))
+                  : settings.roundsCount
+              }
               onChange={(e) => update({ roundsCount: Number(e.target.value) })}
               className="w-full accent-slate-900 cursor-pointer"
             />
             <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-              <span>3</span>
-              <span>10</span>
-              <span>20</span>
+              <span>{isQuestMode ? '1' : '3'}</span>
+              <span>{isQuestMode ? '2' : '10'}</span>
+              <span>{isQuestMode ? '3' : '20'}</span>
             </div>
           </div>
 
@@ -844,7 +868,8 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
 
         {(settings.mode === 'speed_quiz' ||
           settings.mode === 'sync_blitz' ||
-          settings.mode === 'true_false_blitz') && (
+          settings.mode === 'true_false_blitz' ||
+          isQuestMode) && (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white">
             <span className="text-xs font-medium text-slate-700">
               Бонус за серию верных (+2 б.)
@@ -856,6 +881,32 @@ export const RoomSettingsEditor: React.FC<Props> = React.memo(({
               onChange={(e) => update({ streakBonus: e.target.checked })}
               className="w-4 h-4 accent-blue-600 cursor-pointer"
             />
+          </div>
+        )}
+
+        {isQuestMode && (
+          <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <Heart className="w-3.5 h-3.5 text-red-600" />
+              <span>Жизни отряда (квест):</span>
+            </span>
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((lives) => (
+                <button
+                  key={lives}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ questLives: lives })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                    settings.questLives === lives
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {lives}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

@@ -3,12 +3,13 @@ import { AnimalId, getAnimalMeta } from '../shared/animals';
 
 interface Props {
   animal: AnimalId;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   mood?: 'idle' | 'selected' | 'celebrate';
   className?: string;
 }
 
 const SIZE_MAP = {
+  xs: 'w-6 h-6 rounded-lg',
   sm: 'w-10 h-10',
   md: 'w-13 h-13',
   lg: 'w-18 h-18',

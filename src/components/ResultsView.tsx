@@ -371,6 +371,31 @@ export const ResultsView: React.FC<Props> = ({
           <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white">
             {headlineText}
           </h1>
+
+          {(room.settings.mode === 'quest_station' ||
+            room.settings.mode === 'quest_cipher') && (
+            <div
+              className={`mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold ${
+                room.questOutcome === 'failed'
+                  ? 'bg-red-950/75 border-red-700/80 text-red-200'
+                  : 'bg-emerald-950/75 border-emerald-700/80 text-emerald-200'
+              }`}
+            >
+              {room.questOutcome === 'failed' ? (
+                <>
+                  <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>Миссия провалена · Все жизни отряда исчерпаны</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Миссия выполнена · Осталось жизней: {room.questLivesLeft} / {room.questMaxLives} ❤️
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 3-Column Podium Stage: Left = 2nd, Center = 1st, Right = 3rd */}

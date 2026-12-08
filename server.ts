@@ -17,12 +17,17 @@ import {
   shuffleArray,
 } from './src/shared/egeData';
 import { ANIMAL_CHARACTERS, AnimalId } from './src/shared/animals';
+import { getEscapeRooms } from './src/shared/escapeRoomData';
 import {
   AccentColor,
   ChatGuessMessage,
   DrawPromptItem,
   DrawStroke,
   EgeQuestion,
+  EscapeActionFeedback,
+  EscapeInventoryItem,
+  EscapeRoomDefinition,
+  EscapeRoomPublic,
   GameMode,
   PlayerPublicState,
   RoomPublicState,
@@ -46,6 +51,8 @@ const ALLOWED_MODES: GameMode[] = [
   'draw_guess',
   'draw_custom',
   'word_guess',
+  'quest_station',
+  'quest_cipher',
 ];
 
 interface InternalPlayer extends PlayerPublicState {
@@ -72,6 +79,16 @@ interface InternalRoom {
   trueFalseItems: TrueFalseItem[];
   drawPrompts: DrawPromptItem[];
   wordItems: WordGuessItem[];
+  // Escape Room Quest state
+  escapeRooms: EscapeRoomDefinition[];
+  escapeActiveObjectId: string | null;
+  escapeOpenedIds: Set<string>;
+  escapeInventory: EscapeInventoryItem[];
+  escapeNoteDrafts: Map<string, string>;
+  escapeLockVotes: Map<string, Map<string, string>>;
+  escapeLastAction: EscapeActionFeedback | null;
+  questLivesLeft: number;
+  questOutcome: 'active' | 'victory' | 'failed' | null;
   // Draw state
   drawerId: string | null;
   drawChoiceOptions: DrawPromptItem[];
@@ -173,8 +190,15 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     return Math.min(max, Math.max(min, val));
   };
 
-  const defaultCorrect = mode === 'open_duel' ? 1 : mode === 'true_false_blitz' ? 5 : 10;
-  const defaultWrong = mode === 'open_duel' ? -1 : 0;
+  const isQuestMode = mode === 'quest_station' || mode === 'quest_cipher';
+  const defaultCorrect = isQuestMode
+    ? 15
+    : mode === 'open_duel'
+      ? 1
+      : mode === 'true_false_blitz'
+        ? 5
+        : 10;
+  const defaultWrong = isQuestMode ? -5 : mode === 'open_duel' ? -1 : 0;
   const defaultHideBoard =
     mode === 'sync_blitz' ||
     mode === 'draw_guess' ||
@@ -182,7 +206,7 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     mode === 'word_guess';
 
   const rawWrong = clamp(raw?.wrongPenalty, -50, 0, defaultWrong);
-  const rawTimeout = clamp(raw?.timeoutPenalty, -50, 0, 0);
+  const rawTimeout = clamp(raw?.timeoutPenalty, -50, 0, isQuestMode ? -5 : 0);
 
   return {
     mode,
@@ -198,12 +222,12 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
         : typeof raw?.includeTheory === 'boolean'
           ? raw.includeTheory
           : true,
-    roundsCount: clamp(raw?.roundsCount, 3, 25, 8),
+    roundsCount: isQuestMode ? clamp(raw?.roundsCount, 1, 3, 3) : clamp(raw?.roundsCount, 3, 25, 8),
     timePerRoundSec: clamp(
       raw?.timePerRoundSec,
       10,
       300,
-      mode === 'true_false_blitz' ? 20 : 60
+      mode === 'true_false_blitz' ? 20 : isQuestMode ? 180 : 60
     ),
     totalTimeSec: clamp(raw?.totalTimeSec, 60, 1200, 180),
     perQuestionTimerEnabled: Boolean(raw?.perQuestionTimerEnabled),
@@ -219,6 +243,7 @@ function sanitizeSettings(raw: Partial<RoomSettings> | undefined): RoomSettings 
     streakBonus: raw?.streakBonus !== false,
     cooldownAfterWrongSec: clamp(raw?.cooldownAfterWrongSec, 0, 10, 3),
     survivalLives: Math.round(clamp(raw?.survivalLives, 1, 5, 3)),
+    questLives: Math.round(clamp(raw?.questLives, 1, 5, 3)),
     drawCategory:
       raw?.drawCategory === 'geometry' || raw?.drawCategory === 'algebra'
         ? raw.drawCategory
@@ -294,6 +319,7 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
   let syncQuestion: RoomPublicState['syncQuestion'] = null;
   let speedQuestions: RoomPublicState['speedQuestions'] = [];
   let trueFalseStatement: RoomPublicState['trueFalseStatement'] = null;
+  let escapeRoomPublic: EscapeRoomPublic | null = null;
 
   const isHiddenBeforeStart = room.status === 'lobby' || room.status === 'countdown';
 
@@ -314,6 +340,51 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
           id: tf.id,
           statement: tf.statement,
           topicLabel: tf.topicLabel,
+        };
+      }
+    } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+      const er = room.escapeRooms[room.currentRound];
+      if (er) {
+        escapeRoomPublic = {
+          id: er.id,
+          questId: er.questId,
+          roomNumber: er.roomNumber,
+          theme: er.theme,
+          locationCode: er.locationCode,
+          title: er.title,
+          subtitle: er.subtitle,
+          introText: er.introText,
+          objects: er.objects.map((obj) => ({
+            id: obj.id,
+            kind: obj.kind,
+            visualProp: obj.visualProp,
+            label: obj.label,
+            hintText: obj.hintText,
+            animation: obj.animation,
+            x: obj.x,
+            y: obj.y,
+            w: obj.w,
+            h: obj.h,
+            visibleInitially: obj.visibleInitially,
+            revealedByObjectId: obj.revealedByObjectId,
+            lockedUntilObjectId: obj.lockedUntilObjectId,
+            requiresItemId: obj.requiresItemId,
+            requiresItemLabel: obj.requiresItemLabel,
+            lockDigits: obj.lockDigits,
+            lockTitle: obj.lockTitle,
+            itemData: obj.itemData,
+            puzzleData: obj.puzzleData,
+            noteData: obj.noteData
+              ? {
+                  badge: obj.noteData.badge,
+                  title: obj.noteData.title,
+                  digitPosition: obj.noteData.digitPosition,
+                  puzzleText: obj.noteData.puzzleText,
+                  paperTone: obj.noteData.paperTone,
+                  visualScheme: obj.noteData.visualScheme,
+                }
+              : undefined,
+          })),
         };
       }
     }
@@ -374,6 +445,20 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
     }
   }
 
+  const escapeNoteDrafts: Record<string, string> = {};
+  for (const [nid, val] of room.escapeNoteDrafts.entries()) {
+    escapeNoteDrafts[nid] = val;
+  }
+
+  const escapeLockVotes: Record<string, Record<string, string>> = {};
+  for (const [lockId, pMap] of room.escapeLockVotes.entries()) {
+    const rec: Record<string, string> = {};
+    for (const [pid, code] of pMap.entries()) {
+      rec[pid] = code;
+    }
+    escapeLockVotes[lockId] = rec;
+  }
+
   return {
     code: room.code,
     status: room.status,
@@ -388,6 +473,16 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
     syncQuestion,
     speedQuestions,
     trueFalseStatement,
+    escapeRoom: escapeRoomPublic,
+    escapeActiveObjectId: room.escapeActiveObjectId,
+    escapeOpenedIds: Array.from(room.escapeOpenedIds),
+    escapeInventory: [...room.escapeInventory],
+    escapeNoteDrafts,
+    escapeLockVotes,
+    escapeLastAction: room.escapeLastAction,
+    questLivesLeft: room.questLivesLeft,
+    questMaxLives: room.settings.questLives,
+    questOutcome: room.questOutcome,
     drawerId: room.drawerId,
     drawCategoryLabel,
     drawMaskedWord,
@@ -527,6 +622,14 @@ function startMatch(room: InternalRoom) {
   room.reveal = null;
   room.activeDrawPrompt = null;
   room.drawChoiceOptions = [];
+  room.escapeActiveObjectId = null;
+  room.escapeOpenedIds = new Set();
+  room.escapeInventory = [];
+  room.escapeNoteDrafts = new Map();
+  room.escapeLockVotes = new Map();
+  room.escapeLastAction = null;
+  room.questLivesLeft = room.settings.questLives;
+  room.questOutcome = null;
 
   const mode = room.settings.mode;
   if (
@@ -546,7 +649,7 @@ function startMatch(room: InternalRoom) {
       const baseId = q.id.split('#')[0];
       room.usedQuestionIds.add(baseId);
     }
-    if (room.usedQuestionIds.size > 150) {
+    if (room.usedQuestionIds.size > 260) {
       room.usedQuestionIds.clear();
     }
     room.totalRounds = room.questions.length;
@@ -582,6 +685,12 @@ function startMatch(room: InternalRoom) {
     }
     room.wordItems = items.slice(0, room.settings.roundsCount);
     room.totalRounds = room.wordItems.length;
+  } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+    const roomsList = getEscapeRooms(mode);
+    const roomLimit = Math.min(roomsList.length, Math.max(1, room.settings.roundsCount));
+    room.escapeRooms = roomsList.slice(0, roomLimit);
+    room.questOutcome = 'active';
+    room.totalRounds = room.escapeRooms.length;
   }
 
   room.status = 'countdown';
@@ -589,7 +698,12 @@ function startMatch(room: InternalRoom) {
   room.roundEndsAt = now + 5000;
   room.pauseRemainingMs = 0;
 
-  addSystemMessage(room, 'Приготовьтесь! Задания начнутся через 5 секунд…');
+  addSystemMessage(
+    room,
+    mode === 'quest_station' || mode === 'quest_cipher'
+      ? 'Приготовьтесь! Интерактивный квест начнётся через 5 секунд…'
+      : 'Приготовьтесь! Задания начнутся через 5 секунд…'
+  );
   broadcastRoomState(room);
 
   room.roundTimer = setTimeout(() => {
@@ -673,8 +787,22 @@ function beginRound(room: InternalRoom, roundIndex: number) {
     return;
   }
 
+  if (
+    (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') &&
+    (room.questLivesLeft <= 0 || room.questOutcome === 'failed')
+  ) {
+    finishMatch(room);
+    return;
+  }
+
   room.currentRound = roundIndex;
   room.reveal = null;
+  room.escapeActiveObjectId = null;
+  room.escapeOpenedIds = new Set();
+  room.escapeInventory = [];
+  room.escapeNoteDrafts = new Map();
+  room.escapeLockVotes = new Map();
+  room.escapeLastAction = null;
   room.roundStartedAt = Date.now();
   const durationMs = room.settings.timePerRoundSec * 1000;
 
@@ -689,6 +817,12 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   }
 
   const mode = room.settings.mode;
+  if (mode === 'quest_station' || mode === 'quest_cipher') {
+    const er = room.escapeRooms[roundIndex];
+    if (er) {
+      addSystemMessage(room, `Комната ${roundIndex + 1}: ${er.locationCode} — ${er.title}`);
+    }
+  }
 
   if (mode === 'draw_guess') {
     const playerIds = Array.from(room.players.values())
@@ -774,9 +908,50 @@ function beginRound(room: InternalRoom, roundIndex: number) {
   }
 
   room.roundTimer = setTimeout(() => {
-    endRoundWithReveal(room);
+    if (mode === 'quest_station' || mode === 'quest_cipher') {
+      handleEscapeRoomTimeout(room);
+    } else {
+      endRoundWithReveal(room);
+    }
   }, durationMs);
 
+  broadcastRoomState(room);
+}
+
+function handleEscapeRoomTimeout(room: InternalRoom) {
+  clearRoomTimers(room);
+  if (room.status !== 'playing') return;
+
+  room.questLivesLeft = Math.max(0, room.questLivesLeft - 1);
+  if (room.questLivesLeft <= 0) {
+    room.escapeActiveObjectId = null;
+    room.questOutcome = 'failed';
+    room.escapeLastAction = {
+      id: generateId('act'),
+      text: 'Время истекло! Все жизни отряда исчерпаны.',
+      tone: 'error',
+      timestamp: Date.now(),
+    };
+    addSystemMessage(room, '☠️ Время вышло и жизни закончились — побег провален!');
+    finishMatch(room);
+    return;
+  }
+
+  const bonusMs = 60000;
+  room.roundEndsAt = Date.now() + bonusMs;
+  room.escapeLastAction = {
+    id: generateId('act'),
+    text: `Время вышло! −1 жизнь отряда (осталось ❤️ ${room.questLivesLeft}), дано +60 сек.`,
+    tone: 'error',
+    timestamp: Date.now(),
+  };
+  addSystemMessage(
+    room,
+    `⏰ Время в комнате истекло! −1 жизнь отряда (осталось ❤️ ${room.questLivesLeft}), включено 60 сек аварийного питания.`
+  );
+  room.roundTimer = setTimeout(() => {
+    handleEscapeRoomTimeout(room);
+  }, bonusMs);
   broadcastRoomState(room);
 }
 
@@ -961,14 +1136,37 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
       winnerId: winner?.id,
       winnerName: winner?.name,
     };
+  } else if (mode === 'quest_station' || mode === 'quest_cipher') {
+    const er = room.escapeRooms[room.currentRound];
+    const doorObj = er?.objects.find((o) => o.kind === 'exit_door');
+    const unlockedByTeam = Boolean(doorObj && room.escapeOpenedIds.has(doorObj.id));
+
+    if (unlockedByTeam && room.currentRound + 1 >= room.totalRounds) {
+      room.questOutcome = 'victory';
+    }
+
+    const notesSummary = (er?.objects || [])
+      .filter((o) => o.noteData)
+      .map((o) => `${o.noteData!.badge}: ${o.noteData!.explanation}`)
+      .join(' · ');
+
+    room.reveal = {
+      correctAnswer: doorObj?.lockCode ? `Код двери: ${doorObj.lockCode}` : 'Дверь открыта',
+      explanation: notesSummary || undefined,
+      questTeamSuccess: unlockedByTeam || room.questLivesLeft > 0,
+      questOutcomeText: er?.successOutcome,
+      questLifeLost: false,
+    };
   }
 
   broadcastRoomState(room);
 
   const revealDuration =
-    mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz'
-      ? 4200
-      : 3200;
+    mode === 'quest_station' || mode === 'quest_cipher'
+      ? 5000
+      : mode === 'sync_blitz' || mode === 'survival_knockout' || mode === 'true_false_blitz'
+        ? 4200
+        : 3200;
   room.revealTimer = setTimeout(() => {
     if (room.status === 'round_reveal') {
       if (survivalGameOver) {
@@ -983,6 +1181,12 @@ function endRoundWithReveal(room: InternalRoom, winnerId?: string) {
 function finishMatch(room: InternalRoom) {
   clearRoomTimers(room);
   room.status = 'finished';
+  if (
+    (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') &&
+    room.questOutcome === 'active'
+  ) {
+    room.questOutcome = room.questLivesLeft > 0 ? 'victory' : 'failed';
+  }
   addSystemMessage(room, 'Матч завершён! Итоги опубликованы в таблице лидеров.');
   broadcastRoomState(room);
 }
@@ -1007,6 +1211,11 @@ function resumeMatch(room: InternalRoom) {
   room.roundTimer = setTimeout(() => {
     if (room.settings.mode === 'speed_quiz') {
       finishMatch(room);
+    } else if (
+      room.settings.mode === 'quest_station' ||
+      room.settings.mode === 'quest_cipher'
+    ) {
+      handleEscapeRoomTimeout(room);
     } else {
       endRoundWithReveal(room);
     }
@@ -1108,6 +1317,15 @@ async function startServer() {
           trueFalseItems: [],
           drawPrompts: [],
           wordItems: [],
+          escapeRooms: [],
+          escapeActiveObjectId: null,
+          escapeOpenedIds: new Set(),
+          escapeInventory: [],
+          escapeNoteDrafts: new Map(),
+          escapeLockVotes: new Map(),
+          escapeLastAction: null,
+          questLivesLeft: settings.questLives,
+          questOutcome: null,
           drawerId: null,
           drawChoiceOptions: [],
           activeDrawPrompt: null,
@@ -1272,7 +1490,14 @@ async function startServer() {
         } else if (room.status === 'playing') {
           endRoundWithReveal(room);
         } else if (room.status === 'round_reveal') {
-          beginRound(room, room.currentRound + 1);
+          if (
+            (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') &&
+            (room.questLivesLeft <= 0 || room.questOutcome === 'failed')
+          ) {
+            finishMatch(room);
+          } else {
+            beginRound(room, room.currentRound + 1);
+          }
         }
         return;
       }
@@ -1290,6 +1515,14 @@ async function startServer() {
         room.strokes = [];
         room.activeDrawPrompt = null;
         room.drawChoiceOptions = [];
+        room.escapeActiveObjectId = null;
+        room.escapeOpenedIds = new Set();
+        room.escapeInventory = [];
+        room.escapeNoteDrafts = new Map();
+        room.escapeLockVotes = new Map();
+        room.escapeLastAction = null;
+        room.questLivesLeft = room.settings.questLives;
+        room.questOutcome = null;
         for (const p of room.players.values()) {
           p.score = 0;
           p.correctCount = 0;
@@ -1468,6 +1701,334 @@ async function startServer() {
           endRoundWithReveal(room);
         } else {
           broadcastRoomState(room);
+        }
+        return;
+      }
+
+      // INTERACTIVE ESCAPE ROOM QUESTS (quest_station & quest_cipher)
+      if (room.settings.mode === 'quest_station' || room.settings.mode === 'quest_cipher') {
+        const er = room.escapeRooms[room.currentRound];
+        if (!er) return;
+
+        const isObjVisible = (objId: string) => {
+          const target = er.objects.find((o) => o.id === objId);
+          if (!target) return false;
+          return (
+            target.visibleInitially ||
+            (target.revealedByObjectId ? room.escapeOpenedIds.has(target.revealedByObjectId) : false)
+          );
+        };
+
+        // Host controls which clue / puzzle / lock is focused for the team
+        if (event === 'escape:focus') {
+          if (!isHost) return;
+          const objectId = typeof data.objectId === 'string' ? data.objectId : null;
+          if (!objectId) {
+            room.escapeActiveObjectId = null;
+            broadcastRoomState(room);
+            return;
+          }
+          const obj = er.objects.find((o) => o.id === objectId);
+          if (!obj || !isObjVisible(obj.id)) return;
+          room.escapeActiveObjectId = obj.id;
+          broadcastRoomState(room);
+          return;
+        }
+
+        // Only the host interacts with room furniture, pickups, and tools
+        if (event === 'escape:interact') {
+          if (!isHost) return;
+          const objectId = String(data.objectId || '');
+          const useItemId = typeof data.useItemId === 'string' ? data.useItemId : undefined;
+          const obj = er.objects.find((o) => o.id === objectId);
+          if (!obj || !isObjVisible(obj.id)) return;
+
+          if (obj.kind === 'item' && obj.itemData) {
+            if (!room.escapeOpenedIds.has(obj.id)) {
+              room.escapeOpenedIds.add(obj.id);
+              if (!room.escapeInventory.some((i) => i.itemId === obj.itemData!.itemId)) {
+                room.escapeInventory.push(obj.itemData);
+              }
+              room.escapeLastAction = {
+                id: generateId('act'),
+                text: `Ведущий подобрал предмет: ${obj.itemData.name}`,
+                tone: 'success',
+                timestamp: Date.now(),
+              };
+              addSystemMessage(room, `🧰 Ведущий ${player.name} нашёл: ${obj.itemData.name}.`);
+              broadcastRoomState(room);
+            }
+            return;
+          }
+
+          if (obj.kind === 'container' || obj.kind === 'uv_surface') {
+            if (room.escapeOpenedIds.has(obj.id)) return;
+            if (obj.lockedUntilObjectId && !room.escapeOpenedIds.has(obj.lockedUntilObjectId)) {
+              const blocker = er.objects.find((o) => o.id === obj.lockedUntilObjectId);
+              room.escapeLastAction = {
+                id: generateId('act'),
+                text: `Заблокировано! Сначала решите: ${blocker?.label || 'другой узел'}`,
+                tone: 'info',
+                timestamp: Date.now(),
+              };
+              broadcastRoomState(room);
+              return;
+            }
+            if (obj.lockCode) {
+              // Locked containers open via escape:lock_vote; focus for team
+              room.escapeActiveObjectId = obj.id;
+              broadcastRoomState(room);
+              return;
+            }
+            if (obj.requiresItemId) {
+              const teamHasItem = room.escapeInventory.some((i) => i.itemId === obj.requiresItemId);
+              if (!teamHasItem || (useItemId && useItemId !== obj.requiresItemId)) {
+                room.escapeLastAction = {
+                  id: generateId('act'),
+                  text: `Не подходит! Нужен предмет: ${obj.requiresItemLabel || obj.requiresItemId}`,
+                  tone: 'info',
+                  timestamp: Date.now(),
+                };
+                broadcastRoomState(room);
+                return;
+              }
+              if (!useItemId) {
+                room.escapeLastAction = {
+                  id: generateId('act'),
+                  text: `Выберите «${obj.requiresItemLabel || 'предмет'}» в инвентаре и примените`,
+                  tone: 'info',
+                  timestamp: Date.now(),
+                };
+                broadcastRoomState(room);
+                return;
+              }
+            }
+
+            room.escapeOpenedIds.add(obj.id);
+            const revealedObjs = er.objects.filter((o) => o.revealedByObjectId === obj.id);
+            const revealedNames = revealedObjs.map((o) => o.label).join(', ');
+            room.escapeLastAction = {
+              id: generateId('act'),
+              text: revealedNames
+                ? `${obj.label}: обнаружено (${revealedNames})`
+                : `${obj.label} открыто`,
+              tone: 'success',
+              timestamp: Date.now(),
+            };
+            addSystemMessage(
+              room,
+              revealedNames
+                ? `🔎 Ведущий открыл «${obj.label}» — внутри: ${revealedNames}!`
+                : `🔎 Ведущий открыл «${obj.label}».`
+            );
+            broadcastRoomState(room);
+            return;
+          }
+          return;
+        }
+
+        // Any team member can jot down digit drafts on discovered clues or puzzles
+        if (event === 'escape:set_draft') {
+          const noteId = String(data.noteId || '');
+          const digit = String(data.digit || '')
+            .replace(/[^0-9?]/g, '')
+            .slice(0, 2);
+          const noteObj = er.objects.find(
+            (o) => o.id === noteId && (o.kind === 'note' || o.kind === 'puzzle')
+          );
+          if (!noteObj || !isObjVisible(noteObj.id)) return;
+
+          if (digit) {
+            room.escapeNoteDrafts.set(noteId, digit);
+          } else {
+            room.escapeNoteDrafts.delete(noteId);
+          }
+          broadcastRoomState(room);
+          return;
+        }
+
+        const evaluateTargetVote = (targetObj: typeof er.objects[number], votesMap: Map<string, string>) => {
+          const counts = new Map<string, number>();
+          for (const c of votesMap.values()) {
+            counts.set(c, (counts.get(c) || 0) + 1);
+          }
+          let maxCount = -1;
+          let tiedCodes: string[] = [];
+          for (const [c, cnt] of counts.entries()) {
+            if (cnt > maxCount) {
+              maxCount = cnt;
+              tiedCodes = [c];
+            } else if (cnt === maxCount) {
+              tiedCodes.push(c);
+            }
+          }
+          let chosenCode = tiedCodes[0] || '';
+          if (tiedCodes.length > 1) {
+            const hostCode = votesMap.get(room.hostId);
+            if (hostCode && tiedCodes.includes(hostCode)) chosenCode = hostCode;
+          }
+
+          const expectedSolution = targetObj.lockCode ?? targetObj.puzzleSolution;
+          const isCorrect = Boolean(expectedSolution && chosenCode === expectedSolution);
+
+          if (isCorrect) {
+            room.escapeOpenedIds.add(targetObj.id);
+            room.escapeLockVotes.delete(targetObj.id);
+
+            if (targetObj.puzzleData?.rewardDigit) {
+              room.escapeNoteDrafts.set(targetObj.id, targetObj.puzzleData.rewardDigit);
+            }
+
+            for (const p of room.players.values()) {
+              const pVote = votesMap.get(p.id);
+              if (pVote === expectedSolution) {
+                p.streak += 1;
+                const bonus = room.settings.streakBonus && p.streak >= 2 ? 2 : 0;
+                p.score += room.settings.correctPoints + bonus;
+                p.correctCount += 1;
+                p.lastAnswerCorrect = true;
+              } else if (targetObj.kind === 'exit_door' && p.connected) {
+                p.score += Math.max(2, Math.round(room.settings.correctPoints * 0.4));
+              }
+            }
+
+            const titleLabel =
+              targetObj.lockTitle || targetObj.puzzleData?.title || targetObj.label;
+            const digitNote = targetObj.puzzleData?.rewardDigit
+              ? ` Получена цифра: ${targetObj.puzzleData.rewardDigit}!`
+              : '';
+
+            room.escapeLastAction = {
+              id: generateId('act'),
+              text: targetObj.puzzleData
+                ? `Механизм «${titleLabel}» решён!${digitNote}`
+                : `Замок «${titleLabel}» открыт кодом ${chosenCode}!`,
+              tone: 'success',
+              lockId: targetObj.id,
+              timestamp: Date.now(),
+            };
+            addSystemMessage(
+              room,
+              targetObj.puzzleData
+                ? `⚙️ Головоломка «${titleLabel}» решена командой!${digitNote}`
+                : `🔓 Замок «${titleLabel}» взломан кодом ${chosenCode}!`
+            );
+
+            if (targetObj.kind === 'exit_door') {
+              room.escapeActiveObjectId = null;
+              endRoundWithReveal(room, player.id);
+            } else {
+              // Close container lock modal cleanly so host can pick up revealed items
+              if (targetObj.kind === 'container') {
+                room.escapeActiveObjectId = null;
+              }
+              broadcastRoomState(room);
+            }
+          } else {
+            room.escapeLockVotes.delete(targetObj.id);
+            room.questLivesLeft = Math.max(0, room.questLivesLeft - 1);
+
+            for (const p of room.players.values()) {
+              const pVote = votesMap.get(p.id);
+              if (pVote != null && pVote !== expectedSolution) {
+                p.streak = 0;
+                p.wrongCount += 1;
+                p.score += room.settings.wrongPenalty;
+                p.lastAnswerCorrect = false;
+              }
+            }
+
+            const titleLabel =
+              targetObj.lockTitle || targetObj.puzzleData?.title || targetObj.label;
+
+            room.escapeLastAction = {
+              id: generateId('act'),
+              text:
+                room.questLivesLeft <= 0
+                  ? `Неверное решение на «${titleLabel}» — жизни отряда закончились!`
+                  : `Ошибка на «${titleLabel}»! −1 жизнь (осталось ❤️ ${room.questLivesLeft}).`,
+              tone: 'error',
+              lockId: targetObj.id,
+              timestamp: Date.now(),
+            };
+            addSystemMessage(
+              room,
+              `💥 Неверный ответ команды на «${titleLabel}»! −1 жизнь (осталось ❤️ ${room.questLivesLeft}).`
+            );
+
+            if (room.questLivesLeft <= 0) {
+              room.escapeActiveObjectId = null;
+              room.questOutcome = 'failed';
+              finishMatch(room);
+            } else {
+              broadcastRoomState(room);
+            }
+          }
+        };
+
+        // Any team member can vote on numeric locks or interactive puzzles
+        if (event === 'escape:lock_vote') {
+          const lockObjectId = String(data.lockObjectId || '');
+          const targetObj = er.objects.find(
+            (o) => o.id === lockObjectId && (Boolean(o.lockCode) || Boolean(o.puzzleSolution))
+          );
+          if (!targetObj || !isObjVisible(targetObj.id) || room.escapeOpenedIds.has(targetObj.id)) {
+            return;
+          }
+
+          let normalizedVote = '';
+          if (targetObj.lockCode) {
+            normalizedVote = String(data.code || '').replace(/\D/g, '');
+            const expectedLen = targetObj.lockDigits || targetObj.lockCode.length;
+            if (normalizedVote.length !== expectedLen) return;
+          } else if (targetObj.puzzleData) {
+            const raw = String(data.code || '').trim();
+            if (!raw) return;
+            if (targetObj.puzzleData.kind === 'circuit_logic') {
+              normalizedVote = raw
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .sort()
+                .join(',');
+              if (!normalizedVote) return;
+            } else {
+              normalizedVote = raw;
+            }
+          }
+
+          if (!normalizedVote) return;
+
+          let lockMap = room.escapeLockVotes.get(targetObj.id);
+          if (!lockMap) {
+            lockMap = new Map();
+            room.escapeLockVotes.set(targetObj.id, lockMap);
+          }
+          lockMap.set(player.id, normalizedVote);
+          if (!player.answeredCurrentRound) {
+            player.answeredCurrentRound = true;
+            player.totalTimeMs += Date.now() - room.roundStartedAt;
+          }
+
+          const connected = Array.from(room.players.values()).filter((p) => p.connected);
+          if (connected.length <= 1 || connected.every((p) => lockMap!.has(p.id))) {
+            evaluateTargetVote(targetObj, lockMap);
+          } else {
+            broadcastRoomState(room);
+          }
+          return;
+        }
+
+        if (event === 'escape:lock_force' && isHost) {
+          const lockObjectId = String(data.lockObjectId || '');
+          const targetObj = er.objects.find(
+            (o) => o.id === lockObjectId && (Boolean(o.lockCode) || Boolean(o.puzzleSolution))
+          );
+          if (!targetObj || room.escapeOpenedIds.has(targetObj.id)) return;
+          const lockMap = room.escapeLockVotes.get(targetObj.id);
+          if (!lockMap || lockMap.size === 0) return;
+          evaluateTargetVote(targetObj, lockMap);
+          return;
         }
         return;
       }
