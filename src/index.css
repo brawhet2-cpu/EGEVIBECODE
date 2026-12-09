@@ -163,3 +163,98 @@
 .animate-lock-shake {
   animation: lockShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) 1;
 }
+
+/* Laptop fixed comfortable scale guard (prevents squeezed text on 1280px-1440px screens) */
+@media (min-width: 1024px) and (max-width: 1480px) {
+  html {
+    font-size: 15px;
+  }
+}
+
+/* Atmospheric room event lighting pulses (GPU opacity only — zero layout cost) */
+@keyframes roomEventPulse {
+  0%, 100% { opacity: 0.22; }
+  50% { opacity: 0.62; }
+}
+
+@keyframes candleFlicker {
+  0%, 100% { opacity: 0.55; }
+  25% { opacity: 0.35; }
+  55% { opacity: 0.72; }
+  80% { opacity: 0.42; }
+}
+
+.animate-room-alert {
+  animation: roomEventPulse 1.15s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.animate-candle-flicker {
+  animation: candleFlicker 1.4s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* Bomb & Quest Finale GPU Animations */
+@keyframes teamVictoryJump {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  40% { transform: translate3d(0, -16px, 0) scale(1.04); }
+  55% { transform: translate3d(0, -14px, 0) scale(1.03); }
+}
+
+.animate-team-jump {
+  animation: teamVictoryJump 0.95s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes confettiPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.3) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cx, 40px), var(--cy, -90px), 0) scale(1) rotate(var(--cr, 180deg));
+  }
+}
+
+.animate-confetti-piece {
+  animation: confettiPop 1.8s cubic-bezier(0.16, 0.85, 0.32, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes blastShockwave {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.25);
+  }
+  70% {
+    opacity: 0.75;
+    transform: scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+.animate-blast-wave {
+  animation: blastShockwave 1.5s cubic-bezier(0.12, 0.82, 0.25, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bombViolentShake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  20% { transform: translate3d(-6px, -3px, 0) rotate(-3deg); }
+  40% { transform: translate3d(6px, 2px, 0) rotate(3deg); }
+  60% { transform: translate3d(-5px, 3px, 0) rotate(-2deg); }
+  80% { transform: translate3d(5px, -2px, 0) rotate(2deg); }
+}
+
+.animate-bomb-shake {
+  animation: bombViolentShake 0.35s linear infinite;
+  will-change: transform;
+}
+

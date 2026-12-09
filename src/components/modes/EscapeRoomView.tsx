@@ -13,6 +13,9 @@ import {
   Cpu,
   Eye,
   Siren,
+  Flame,
+  Moon,
+  Zap,
 } from 'lucide-react';
 import {
   EscapeObjectPublic,
@@ -101,10 +104,10 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
       }
     }, [room.escapeLastAction?.id]);
 
-    // Live countdown + alert ping for active emergency room alarm
+    // Live countdown + atmospheric quest-specific sound for active room event
     useEffect(() => {
       if (!room.escapeAlarm || room.status !== 'playing') return;
-      soundEngine.playWrong();
+      soundEngine.playQuestEvent(room.escapeAlarm.visualTone);
       const updateTimer = () => {
         if (!room.escapeAlarm) return;
         const left = Math.max(0, Math.ceil((room.escapeAlarm.endsAt - Date.now()) / 1000));
@@ -113,7 +116,7 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
       updateTimer();
       const interval = setInterval(updateTimer, 250);
       return () => clearInterval(interval);
-    }, [room.escapeAlarm?.id, room.escapeAlarm?.endsAt, room.status]);
+    }, [room.escapeAlarm?.id, room.escapeAlarm?.endsAt, room.escapeAlarm?.visualTone, room.status]);
 
     const discoveredEntries = useMemo(() => {
       if (!roomDef) return [];
@@ -243,46 +246,91 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
         >
           <div className={`h-1.5 w-full ${topRibbonClass}`} />
 
-          {/* Dynamic Emergency Alarm Panel */}
-          {room.escapeAlarm && room.status === 'playing' && (
-            <div className="bg-red-950 border-b-2 border-red-500 px-5 py-4 text-white space-y-3 animate-card-enter">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-lg bg-red-600 flex items-center justify-center shrink-0 animate-pulse">
-                    <Siren className="w-4 h-4 text-white" />
-                  </span>
-                  <div>
-                    <div className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-red-300">
-                      АВАРИЙНАЯ ТРЕВОГА · РЕШИТЕ БЫСТРО!
+          {/* Quest-Specific Dynamic Event Panel */}
+          {room.escapeAlarm && room.status === 'playing' && (() => {
+            const tone = room.escapeAlarm.visualTone;
+            const themeStyles =
+              tone === 'amber'
+                ? {
+                    wrap: 'bg-amber-950 border-amber-500',
+                    badge: 'bg-amber-600',
+                    subtitle: 'text-amber-300',
+                    timer: 'bg-amber-900/90 border-amber-500 text-amber-100',
+                    promptBox: 'text-amber-50 border-amber-700/70',
+                    btnBorder: 'border-amber-300 hover:bg-amber-200',
+                    Icon: Zap,
+                  }
+                : tone === 'crimson'
+                  ? {
+                      wrap: 'bg-[#250E0E] border-rose-500',
+                      badge: 'bg-rose-700',
+                      subtitle: 'text-rose-300',
+                      timer: 'bg-rose-950 border-rose-500 text-amber-200',
+                      promptBox: 'text-rose-50 border-rose-800/70',
+                      btnBorder: 'border-rose-300 hover:bg-amber-200',
+                      Icon: Flame,
+                    }
+                  : tone === 'violet'
+                    ? {
+                        wrap: 'bg-[#191032] border-violet-500',
+                        badge: 'bg-violet-600',
+                        subtitle: 'text-violet-300',
+                        timer: 'bg-violet-950 border-violet-400 text-violet-100',
+                        promptBox: 'text-violet-50 border-violet-700/70',
+                        btnBorder: 'border-violet-300 hover:bg-violet-200',
+                        Icon: Moon,
+                      }
+                    : {
+                        wrap: 'bg-red-950 border-red-500',
+                        badge: 'bg-red-600',
+                        subtitle: 'text-red-300',
+                        timer: 'bg-red-900 border-red-500 text-amber-200',
+                        promptBox: 'text-red-100 border-red-800/70',
+                        btnBorder: 'border-red-300 hover:bg-amber-300',
+                        Icon: Siren,
+                      };
+            const EventIcon = themeStyles.Icon;
+
+            return (
+              <div className={`${themeStyles.wrap} border-b-2 px-5 py-4 text-white space-y-3 animate-card-enter`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className={`w-8 h-8 rounded-lg ${themeStyles.badge} flex items-center justify-center shrink-0 animate-pulse`}>
+                      <EventIcon className="w-4 h-4 text-white" />
+                    </span>
+                    <div>
+                      <div className={`font-mono text-[10px] font-extrabold uppercase tracking-wider ${themeStyles.subtitle}`}>
+                        {room.escapeAlarm.subtitle || 'СОБЫТИЕ КОМНАТЫ · РЕШИТЕ БЫСТРО!'}
+                      </div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-white">
+                        {room.escapeAlarm.title}
+                      </h3>
                     </div>
-                    <h3 className="text-sm sm:text-base font-extrabold text-white">
-                      {room.escapeAlarm.title}
-                    </h3>
+                  </div>
+                  <div className={`px-3 py-1 rounded-lg border font-mono text-sm font-black tabular-nums ${themeStyles.timer}`}>
+                    {alarmSecsLeft} сек
                   </div>
                 </div>
-                <div className="px-3 py-1 rounded-lg bg-red-900 border border-red-500 font-mono text-sm font-black text-amber-200 tabular-nums">
-                  {alarmSecsLeft} сек
+
+                <div className={`text-xs sm:text-sm bg-slate-950/65 border rounded-xl px-3.5 py-2.5 ${themeStyles.promptBox}`}>
+                  <MathText text={room.escapeAlarm.prompt} />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {room.escapeAlarm.options.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => onAnswerAlarm(opt)}
+                      className={`py-2.5 px-3 rounded-xl bg-white text-slate-950 font-mono text-sm font-black border-2 shadow-sm active:scale-95 transition-all cursor-pointer ${themeStyles.btnBorder}`}
+                    >
+                      <MathText text={opt} />
+                    </button>
+                  ))}
                 </div>
               </div>
-
-              <div className="text-xs sm:text-sm text-red-100 bg-slate-950/60 border border-red-800/70 rounded-xl px-3.5 py-2.5">
-                <MathText text={room.escapeAlarm.prompt} />
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {room.escapeAlarm.options.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => onAnswerAlarm(opt)}
-                    className="py-2.5 px-3 rounded-xl bg-white hover:bg-amber-300 text-slate-950 font-mono text-sm font-black border-2 border-red-300 shadow-sm active:scale-95 transition-all cursor-pointer"
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Escape Room Top HUD Strip */}
           <div className="px-5 py-3 bg-slate-950 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -358,7 +406,9 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
                 ) : (
                   <Sparkles className="w-4 h-4 shrink-0" />
                 )}
-                <span>{localHint || room.escapeLastAction?.text}</span>
+                <span>
+                  <MathText text={localHint || room.escapeLastAction?.text || ''} />
+                </span>
               </div>
             )}
 
@@ -370,6 +420,7 @@ export const EscapeRoomView: React.FC<Props> = React.memo(
               lockVotes={room.escapeLockVotes}
               shakingLockId={shakingLockId}
               hoveredId={hoveredId}
+              activeEvent={room.status === 'playing' ? room.escapeAlarm : null}
               onHover={setHoveredId}
               onObjectClick={handleSceneObjectClick}
             />

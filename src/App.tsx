@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Volume2, VolumeX, LogOut } from 'lucide-react';
-import { RoomSettings, isQuestMode } from './shared/types';
+import { RoomSettings, isCoopMode, isQuestMode } from './shared/types';
 import { useRoomSocket } from './hooks/useRoomSocket';
 import { HomeView } from './components/HomeView';
 import { CreateRoomModal } from './components/CreateRoomModal';
@@ -171,7 +171,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <main className="flex-1 max-w-[1320px] w-full mx-auto px-3 sm:px-6 py-5 space-y-4">
         <HostControlsBar
           room={room}
           isHost={isHost}
@@ -217,8 +217,12 @@ export default function App() {
           room.status === 'paused' ||
           room.status === 'round_reveal' ||
           room.status === 'draw_choosing') && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div
+              className={
+                room.settings.mode === 'bomb_defusal' ? 'lg:col-span-12' : 'lg:col-span-8'
+              }
+            >
               {room.settings.mode === 'speed_quiz' && (
                 <SpeedQuizView
                   room={room}
@@ -328,25 +332,27 @@ export default function App() {
               )}
             </div>
 
-            <div className="lg:col-span-4">
-              {room.settings.hideLiveLeaderboard ? (
-                <CharacterRosterPanel
-                  players={room.players}
-                  currentPlayerId={playerId}
-                  mode={room.settings.mode}
-                  drawerId={room.drawerId}
-                  guessedPlayerIds={room.guessedPlayerIds}
-                />
-              ) : (
-                <LeaderboardPanel
-                  players={room.players}
-                  currentPlayerId={playerId}
-                  mode={room.settings.mode}
-                  drawerId={room.drawerId}
-                  totalRounds={room.totalRounds}
-                />
-              )}
-            </div>
+            {room.settings.mode !== 'bomb_defusal' && (
+              <div className="lg:col-span-4">
+                {room.settings.hideLiveLeaderboard || isCoopMode(room.settings.mode) ? (
+                  <CharacterRosterPanel
+                    players={room.players}
+                    currentPlayerId={playerId}
+                    mode={room.settings.mode}
+                    drawerId={room.drawerId}
+                    guessedPlayerIds={room.guessedPlayerIds}
+                  />
+                ) : (
+                  <LeaderboardPanel
+                    players={room.players}
+                    currentPlayerId={playerId}
+                    mode={room.settings.mode}
+                    drawerId={room.drawerId}
+                    totalRounds={room.totalRounds}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
       </main>

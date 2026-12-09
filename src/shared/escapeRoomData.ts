@@ -1,4 +1,9 @@
-import { EscapeRoomDefinition } from './types';
+import {
+  EscapeEventKind,
+  EscapeEventTone,
+  EscapeQuestId,
+  EscapeRoomDefinition,
+} from './types';
 
 export const ESCAPE_STATION_ROOMS: EscapeRoomDefinition[] = [
   {
@@ -2549,6 +2554,9 @@ export const ESCAPE_OBSERVATORY_ROOMS: EscapeRoomDefinition[] = [
 
 export interface EscapeAlarmTemplate {
   id: string;
+  eventKind: EscapeEventKind;
+  visualTone: EscapeEventTone;
+  subtitle: string;
   title: string;
   prompt: string;
   options: string[];
@@ -2556,87 +2564,132 @@ export interface EscapeAlarmTemplate {
   explanation: string;
 }
 
+export const ESCAPE_EVENTS_BY_QUEST: Record<EscapeQuestId, EscapeAlarmTemplate[]> = {
+  quest_station: [
+    {
+      id: 'st-evt-1',
+      eventKind: 'station_breach',
+      visualTone: 'red',
+      subtitle: 'АВАРИЙНАЯ СИГНАЛИЗАЦИЯ СТАНЦИИ',
+      title: 'Разгерметизация шлюза!',
+      prompt: 'Быстро вычислите log_2(32), чтобы закрыть аварийный клапан:',
+      options: ['4', '5', '6', '8'],
+      correctAnswer: '5',
+      explanation: '2^5 = 32 ⇒ log_2(32) = 5.',
+    },
+    {
+      id: 'st-evt-2',
+      eventKind: 'station_breach',
+      visualTone: 'red',
+      subtitle: 'ПЕРЕГРУЗКА КОНТУРА РЕАКТОРА',
+      title: 'Скачок напряжения в отсеке!',
+      prompt: 'Найдите значение выражения 3^4 − 2^4 для стабилизации сети:',
+      options: ['55', '65', '73', '61'],
+      correctAnswer: '65',
+      explanation: '81 − 16 = 65.',
+    },
+    {
+      id: 'st-evt-3',
+      eventKind: 'station_breach',
+      visualTone: 'red',
+      subtitle: 'СИСТЕМА ЖИЗНЕОБЕСПЕЧЕНИЯ',
+      title: 'Утечка контура охлаждения!',
+      prompt: 'Вычислите 16 · (sin^2 25° + cos^2 25°):',
+      options: ['1', '8', '16', '32'],
+      correctAnswer: '16',
+      explanation: 'sin^2 α + cos^2 α = 1 ⇒ 16 · 1 = 16.',
+    },
+  ],
+  quest_bunker: [
+    {
+      id: 'bk-evt-1',
+      eventKind: 'bunker_radiation',
+      visualTone: 'amber',
+      subtitle: 'ГЕРМОКОНТУР БУНКЕРА «ТИТАН-4»',
+      title: 'Превышение фона радиации!',
+      prompt: 'Найдите x из уравнения 2^(2x − 1) = 32, чтобы включить свинцовый экран:',
+      options: ['2', '3', '4', '5'],
+      correctAnswer: '3',
+      explanation: '2x − 1 = 5 ⇒ x = 3.',
+    },
+    {
+      id: 'bk-evt-2',
+      eventKind: 'bunker_radiation',
+      visualTone: 'amber',
+      subtitle: 'АВАРИЙНАЯ ВЕНТИЛЯЦИЯ БУНКЕРА',
+      title: 'Заслонка давления заклинила!',
+      prompt: 'Найдите производную f(x) = x^3 − 4x в точке x_0 = 2:',
+      options: ['4', '6', '8', '12'],
+      correctAnswer: '8',
+      explanation: "f'(x) = 3x^2 − 4 ⇒ f'(2) = 12 − 4 = 8.",
+    },
+    {
+      id: 'bk-evt-3',
+      eventKind: 'bunker_radiation',
+      visualTone: 'amber',
+      subtitle: 'ДАТЧИК ПЕРИМЕТРА СЕКТОРА',
+      title: 'Сбой аварийного генератора!',
+      prompt: 'Вероятность исправности реле 0,85. Какова вероятность отказа?',
+      options: ['0,15', '0,25', '0,05', '0,85'],
+      correctAnswer: '0,15',
+      explanation: '1 − 0,85 = 0,15.',
+    },
+  ],
+  quest_cipher: [
+    {
+      id: 'cp-evt-1',
+      eventKind: 'cipher_candles',
+      visualTone: 'crimson',
+      subtitle: 'ОСОБНЯК АРХИВАРИУСА · ЛОВУШКА',
+      title: 'Свечи гаснут — механизм запирает зал!',
+      prompt: 'Средняя линия трапеции равна 9, одно основание 5. Найдите второе основание:',
+      options: ['11', '12', '13', '14'],
+      correctAnswer: '13',
+      explanation: '(5 + b)/2 = 9 ⇒ b = 13.',
+    },
+    {
+      id: 'cp-evt-2',
+      eventKind: 'cipher_candles',
+      visualTone: 'crimson',
+      subtitle: 'ОСОБНЯК АРХИВАРИУСА · МАЯТНИК',
+      title: 'Завод старинных часов сбился!',
+      prompt: 'Найдите корень уравнения \\sqrt{x + 9} = 5, чтобы остановить маятник:',
+      options: ['14', '16', '25', '34'],
+      correctAnswer: '16',
+      explanation: 'x + 9 = 25 ⇒ x = 16.',
+    },
+  ],
+  quest_observatory: [
+    {
+      id: 'ob-evt-1',
+      eventKind: 'obs_eclipse',
+      visualTone: 'violet',
+      subtitle: 'ОБСЕРВАТОРИЯ «МЕРИДИАН» · КУПОЛ',
+      title: 'Солнечная вспышка сбивает оптику!',
+      prompt: 'Найдите скалярное произведение \\vec{a}(5; −2) и \\vec{b}(3; 4):',
+      options: ['5', '7', '15', '23'],
+      correctAnswer: '7',
+      explanation: '5·3 + (−2)·4 = 15 − 8 = 7.',
+    },
+    {
+      id: 'ob-evt-2',
+      eventKind: 'obs_eclipse',
+      visualTone: 'violet',
+      subtitle: 'ОБСЕРВАТОРИЯ «МЕРИДИАН» · ЗАТМЕНИЕ',
+      title: 'Купол башни начинает закрываться!',
+      prompt: 'Вычислите log_3(54) − log_3(2), чтобы удержать привод:',
+      options: ['2', '3', '4', '9'],
+      correctAnswer: '3',
+      explanation: 'log_3(54/2) = log_3(27) = 3.',
+    },
+  ],
+};
+
 export const ESCAPE_ALARM_POOL: EscapeAlarmTemplate[] = [
-  {
-    id: 'alm-1',
-    title: 'Сбой герметизации!',
-    prompt: 'Быстро вычислите log_2(32) для сброса аварийного клапана:',
-    options: ['4', '5', '6', '8'],
-    correctAnswer: '5',
-    explanation: '2⁵ = 32 ⇒ log₂(32) = 5.',
-  },
-  {
-    id: 'alm-2',
-    title: 'Скачок напряжения!',
-    prompt: 'Найдите значение выражения 3⁴ − 2⁴ для стабилизации сети:',
-    options: ['55', '65', '73', '61'],
-    correctAnswer: '65',
-    explanation: '81 − 16 = 65.',
-  },
-  {
-    id: 'alm-3',
-    title: 'Тревога датчика движения!',
-    prompt: 'Найдите корень уравнения √(x + 9) = 5:',
-    options: ['14', '16', '25', '34'],
-    correctAnswer: '16',
-    explanation: 'x + 9 = 25 ⇒ x = 16.',
-  },
-  {
-    id: 'alm-4',
-    title: 'Утечка контура охлаждения!',
-    prompt: 'Вычислите 16 · (sin² 25° + cos² 25°):',
-    options: ['1', '8', '16', '32'],
-    correctAnswer: '16',
-    explanation: 'sin²α + cos²α = 1 ⇒ 16 · 1 = 16.',
-  },
-  {
-    id: 'alm-5',
-    title: 'Блокировка вентиляции!',
-    prompt: 'Найдите производную f(x) = x³ − 4x в точке x_0 = 2:',
-    options: ['4', '6', '8', '12'],
-    correctAnswer: '8',
-    explanation: "f'(x) = 3x² − 4 ⇒ f'(2) = 12 − 4 = 8.",
-  },
-  {
-    id: 'alm-6',
-    title: 'Критическое давление!',
-    prompt: 'Найдите x из уравнения 2^(2x − 1) = 32:',
-    options: ['2', '3', '4', '5'],
-    correctAnswer: '3',
-    explanation: '2x − 1 = 5 ⇒ 2x = 6 ⇒ x = 3.',
-  },
-  {
-    id: 'alm-7',
-    title: 'Сигнал периметра!',
-    prompt: 'Средняя линия трапеции равна 9, одно основание 5. Чему равно второе?',
-    options: ['11', '12', '13', '14'],
-    correctAnswer: '13',
-    explanation: '(5 + b)/2 = 9 ⇒ b = 18 − 5 = 13.',
-  },
-  {
-    id: 'alm-8',
-    title: 'Перегрузка узла!',
-    prompt: 'Найдите скалярное произведение \\vec{a}(5; −2) и \\vec{b}(3; 4):',
-    options: ['5', '7', '15', '23'],
-    correctAnswer: '7',
-    explanation: '5·3 + (−2)·4 = 15 − 8 = 7.',
-  },
-  {
-    id: 'alm-9',
-    title: 'Разгерметизация люка!',
-    prompt: 'Вероятность исправности датчика 0,85. Какова вероятность отказа?',
-    options: ['0,15', '0,25', '0,05', '0,85'],
-    correctAnswer: '0,15',
-    explanation: '1 − 0,85 = 0,15.',
-  },
-  {
-    id: 'alm-10',
-    title: 'Аварийный контур!',
-    prompt: 'Вычислите log_3(54) − log_3(2):',
-    options: ['2', '3', '4', '9'],
-    correctAnswer: '3',
-    explanation: 'log₃(54/2) = log₃(27) = 3.',
-  },
+  ...ESCAPE_EVENTS_BY_QUEST.quest_station,
+  ...ESCAPE_EVENTS_BY_QUEST.quest_bunker,
+  ...ESCAPE_EVENTS_BY_QUEST.quest_cipher,
+  ...ESCAPE_EVENTS_BY_QUEST.quest_observatory,
 ];
 
 export function getEscapeRooms(

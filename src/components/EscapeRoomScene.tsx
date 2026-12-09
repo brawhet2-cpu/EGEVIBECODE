@@ -7,6 +7,7 @@ import {
   Magnet,
 } from 'lucide-react';
 import {
+  EscapeAlarmPublic,
   EscapeItemIcon,
   EscapeObjectPublic,
   EscapeRoomPublic,
@@ -21,6 +22,7 @@ interface Props {
   lockVotes: Record<string, Record<string, string>>;
   shakingLockId: string | null;
   hoveredId: string | null;
+  activeEvent?: EscapeAlarmPublic | null;
   onHover: (id: string | null) => void;
   onObjectClick: (obj: EscapeObjectPublic) => void;
 }
@@ -250,6 +252,7 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
     lockVotes,
     shakingLockId,
     hoveredId,
+    activeEvent,
     onHover,
     onObjectClick,
   }) => {
@@ -1210,6 +1213,78 @@ export const EscapeRoomScene: React.FC<Props> = React.memo(
             </button>
           );
         })}
+
+        {/* LAYER 3: Dynamic In-Room Event Lighting & Atmosphere */}
+        {activeEvent && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-25 overflow-hidden"
+          >
+            {activeEvent.visualTone === 'red' && (
+              <>
+                <div className="absolute inset-0 bg-red-600/25 animate-room-alert" />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    boxShadow: 'inset 0 0 65px rgba(239, 68, 68, 0.72)',
+                  }}
+                />
+                {/* Flashing ceiling siren beacons */}
+                <div className="absolute top-2 left-8 w-20 h-3 rounded-full bg-red-500/80 blur-sm animate-room-alert" />
+                <div className="absolute top-2 right-8 w-20 h-3 rounded-full bg-red-500/80 blur-sm animate-room-alert" />
+                <div className="absolute top-2.5 left-14 w-3 h-3 rounded-full bg-red-300 shadow-[0_0_16px_4px_rgba(248,113,113,0.95)] animate-room-alert" />
+                <div className="absolute top-2.5 right-14 w-3 h-3 rounded-full bg-red-300 shadow-[0_0_16px_4px_rgba(248,113,113,0.95)] animate-room-alert" />
+              </>
+            )}
+
+            {activeEvent.visualTone === 'amber' && (
+              <>
+                <div className="absolute inset-0 bg-amber-500/20 animate-room-alert" />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    boxShadow: 'inset 0 0 70px rgba(245, 158, 11, 0.62)',
+                  }}
+                />
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-56 h-4 rounded-full bg-amber-400/70 blur-md animate-room-alert" />
+                <div className="absolute bottom-0 inset-x-0 h-1.5 bg-amber-400/75 animate-room-alert" />
+              </>
+            )}
+
+            {activeEvent.visualTone === 'crimson' && (
+              <>
+                {/* Flickering dying candlelight darkness in the mansion */}
+                <div
+                  className="absolute inset-0 animate-candle-flicker"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 42%, rgba(127,29,29,0.18) 0%, rgba(15,8,6,0.72) 78%, rgba(0,0,0,0.88) 100%)',
+                  }}
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    boxShadow: 'inset 0 0 80px rgba(153, 27, 27, 0.65)',
+                  }}
+                />
+              </>
+            )}
+
+            {activeEvent.visualTone === 'violet' && (
+              <>
+                {/* Celestial eclipse shadow + indigo corona wash */}
+                <div
+                  className="absolute inset-0 animate-room-alert"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 18%, rgba(139,92,246,0.22) 0%, rgba(15,23,42,0.58) 70%, rgba(9,9,18,0.78) 100%)',
+                  }}
+                />
+                <div className="absolute top-4 left-1/2 -translate-x-1/2 w-24 h-24 rounded-full border-2 border-violet-300/75 shadow-[0_0_28px_rgba(167,139,250,0.85)] bg-slate-950/85 animate-room-alert" />
+              </>
+            )}
+          </div>
+        )}
 
         {/* Discreet Corner Observation Label (Only when Host hovers — zero spoilers!) */}
         {isHost && hoveredObj && (

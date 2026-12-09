@@ -111,7 +111,9 @@ export const EscapeClueVisualSvg: React.FC<{ scheme?: EscapeClueVisual }> = ({ s
           <path d="M40 82 A38 38 0 1 1 100 82" fill="none" stroke="#92400E" strokeWidth="2" />
           <line x1="70" y1="60" x2="94" y2="38" stroke="#B91C1C" strokeWidth="3" strokeLinecap="round" />
           <circle cx="70" cy="60" r="5" fill="#451A03" />
-          <text x="132" y="52" fill="#FDE68A" fontSize="14" fontWeight="bold" fontFamily="monospace">5^(x − 1) = 125</text>
+          <text x="132" y="54" fill="#FDE68A" fontSize="14" fontWeight="bold" fontFamily="monospace">
+            5<tspan dy="-5" fontSize="10">x − 1</tspan><tspan dy="5"> = 125</tspan>
+          </text>
           <text x="132" y="76" fill="#D97706" fontSize="11" fontFamily="monospace">x = ? бар</text>
         </svg>
       );
@@ -241,7 +243,9 @@ export const EscapeClueVisualSvg: React.FC<{ scheme?: EscapeClueVisual }> = ({ s
           <line x1="34" y1="60" x2="62" y2="60" stroke="#FDE68A" strokeWidth="2.5" />
           <line x1="48" y1="46" x2="48" y2="74" stroke="#FDE68A" strokeWidth="2.5" />
           <rect x="82" y="28" width="146" height="64" rx="6" fill="#291A10" stroke="#D97706" strokeWidth="1.8" />
-          <text x="155" y="57" textAnchor="middle" fill="#FDE68A" fontSize="15" fontWeight="bold" fontFamily="monospace">3^(x+1) = 81</text>
+          <text x="155" y="59" textAnchor="middle" fill="#FDE68A" fontSize="15" fontWeight="bold" fontFamily="monospace">
+            3<tspan dy="-5" fontSize="10">x + 1</tspan><tspan dy="5"> = 81</tspan>
+          </text>
           <text x="155" y="78" textAnchor="middle" fill="#F59E0B" fontSize="11" fontFamily="monospace">КЛАПАН B-01 · x = ?</text>
         </svg>
       );
@@ -343,7 +347,9 @@ export const EscapeClueVisualSvg: React.FC<{ scheme?: EscapeClueVisual }> = ({ s
           <path d="M48 26 Q84 128 120 26" fill="none" stroke="#34D399" strokeWidth="2.5" />
           <circle cx="84" cy="77" r="4.5" fill="#FBBF24" />
           <text x="148" y="54" fill="#FDE68A" fontSize="12" fontWeight="bold" fontFamily="monospace">y = x² − 4x + 6</text>
-          <text x="148" y="78" fill="#6EE7B7" fontSize="12" fontFamily="monospace">y_min = ?</text>
+          <text x="148" y="78" fill="#6EE7B7" fontSize="12" fontFamily="monospace">
+            y<tspan dy="3" fontSize="9">min</tspan><tspan dy="-3"> = ?</tspan>
+          </text>
         </svg>
       );
 
@@ -354,7 +360,9 @@ export const EscapeClueVisualSvg: React.FC<{ scheme?: EscapeClueVisual }> = ({ s
           <line x1="70" y1="14" x2="96" y2="86" stroke="#FBBF24" strokeWidth="2" />
           <circle cx="96" cy="90" r="10" fill="#B45309" stroke="#FDE68A" strokeWidth="1.5" />
           <rect x="122" y="34" width="112" height="54" rx="6" fill="#081214" stroke="#10B981" strokeWidth="1.5" />
-          <text x="178" y="65" textAnchor="middle" fill="#A7F3D0" fontSize="13" fontWeight="bold" fontFamily="monospace">5^(x−3) = 25</text>
+          <text x="178" y="66" textAnchor="middle" fill="#A7F3D0" fontSize="13" fontWeight="bold" fontFamily="monospace">
+            5<tspan dy="-5" fontSize="9.5">x − 3</tspan><tspan dy="5"> = 25</tspan>
+          </text>
         </svg>
       );
 
@@ -563,7 +571,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
                 <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-amber-200">
                   {sc.left.map((item, i) => (
                     <span key={i} className="px-2 py-1 rounded bg-slate-800 border border-slate-700">
-                      {item}
+                      <MathText text={item} />
                     </span>
                   ))}
                 </div>
@@ -571,7 +579,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
                 <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-sky-200">
                   {sc.right.map((item, i) => (
                     <span key={i} className="px-2 py-1 rounded bg-slate-800 border border-slate-700">
-                      {item}
+                      <MathText text={item} />
                     </span>
                   ))}
                 </div>
@@ -597,7 +605,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
                       : 'bg-slate-950 border-slate-700 text-slate-200 hover:border-slate-500'
                   }`}
                 >
-                  {ch.label}
+                  <MathText text={ch.label} />
                 </button>
               );
             })}
@@ -812,7 +820,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
                       : 'bg-slate-950 border-slate-700 text-slate-200 hover:border-slate-500'
                   }`}
                 >
-                  {opt.label}
+                  <MathText text={opt.label} />
                 </button>
               );
             })}
@@ -876,7 +884,7 @@ export const EscapeInteractivePuzzleBody: React.FC<InteractivePuzzleProps> = ({
                       : 'bg-slate-950 border-slate-700 text-slate-200 hover:border-slate-500'
                   }`}
                 >
-                  {ch.label}
+                  <MathText text={ch.label} />
                 </button>
               );
             })}

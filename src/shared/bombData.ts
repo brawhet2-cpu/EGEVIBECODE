@@ -1,12 +1,19 @@
 import {
   BombActionOption,
+  BombCasingInfo,
+  BombIndicatorCode,
   BombManualRule,
+  BombManualSection,
   BombModuleType,
+  BombRoutingRow,
 } from './types';
 
 export interface BombModuleTemplate {
   id: string;
   type: BombModuleType;
+  /** Permanent manual paragraph number e.g. "§ 14" (Instructor finds it via Master Routing Table!) */
+  paragraphCode: string;
+  /** Runtime complex ordnance cipher e.g. "VX-418-K" (populated per bomb round) */
   serialTag: string;
   title: string;
   mathPrompt: string;
@@ -17,17 +24,65 @@ export interface BombModuleTemplate {
   manualRules: BombManualRule[];
 }
 
+/**
+ * Cryptic 2-letter ordnance prefixes (non-obvious on purpose, KTANE-style!)
+ * Displayed as part of the complex sector cipher (e.g. VX-418-K) and as rows in Table 1.
+ */
+export const BOMB_SECTOR_PREFIX_LEGEND: Record<BombModuleType, { prefix: string; name: string }> = {
+  wires: { prefix: 'VX', name: 'Провода' },
+  button: { prefix: 'KR', name: 'Кнопки' },
+  switches: { prefix: 'DZ', name: 'Тумблеры' },
+  dial: { prefix: 'QM', name: 'Вентиль' },
+  symbols: { prefix: 'LT', name: 'Символы' },
+  keypad: { prefix: 'BX', name: 'Кодовый блок' },
+  sliders: { prefix: 'HN', name: 'Ползунки' },
+  fuse: { prefix: 'GP', name: 'Предохранители' },
+  frequency: { prefix: 'RF', name: 'Частота' },
+  valve: { prefix: 'CL', name: 'Клапаны' },
+};
+
+export const BOMB_INDICATOR_RULES: Array<{
+  code: BombIndicatorCode;
+  offset: number;
+  label: string;
+  formulaText: string;
+}> = [
+  { code: 'SIG', offset: 0, label: 'Индикатор SIG', formulaText: 'Без поправки (Ответ + 0)' },
+  { code: 'CAR', offset: 1, label: 'Индикатор CAR', formulaText: 'Прибавить +1 (Ответ + 1)' },
+  { code: 'FRK', offset: -1, label: 'Индикатор FRK', formulaText: 'Вычесть −1 (Ответ − 1)' },
+  { code: 'BOB', offset: 2, label: 'Индикатор BOB', formulaText: 'Прибавить +2 (Ответ + 2)' },
+];
+
+export const BOMB_ROUTING_COLUMNS = [
+  'Чётный S/N · 1 бат.',
+  'Чётный S/N · ≥ 2 бат.',
+  'Нечётный S/N · 1 бат.',
+  'Нечётный S/N · ≥ 2 бат.',
+] as const;
+
+export function getCasingColumnIndex(casing: BombCasingInfo): 0 | 1 | 2 | 3 {
+  const manyBat = casing.batteries >= 2 ? 1 : 0;
+  const oddSn = casing.serialLastDigitEven ? 0 : 2;
+  return (oddSn + manyBat) as 0 | 1 | 2 | 3;
+}
+
+export function getIndicatorOffset(indicator: BombIndicatorCode): number {
+  const found = BOMB_INDICATOR_RULES.find((r) => r.code === indicator);
+  return found ? found.offset : 0;
+}
+
 export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
-  // ===================== 1. ПРОВОДА (WIRES) =====================
+  // ===================== 1. ПРОВОДА (VX) =====================
   {
     id: 'bm-wires-1',
     type: 'wires',
-    serialTag: 'PR-04',
-    title: 'Коммутатор проводов [PR-04]',
+    paragraphCode: '§ 14',
+    serialTag: 'VX-412-A',
+    title: 'Коммутатор проводов',
     mathPrompt: 'Найдите значение выражения: log_2(192) − log_2(3).',
     answerKey: '6',
     correctActionId: 'w_green',
-    explanation: 'log₂(192/3) = log₂(64) = 6.',
+    explanation: 'log_2(192/3) = log_2(64) = 6.',
     actions: [
       { id: 'w_red_pair', label: 'Перерезать 2 рядом стоящих красных провода', color: 'red' },
       { id: 'w_green', label: 'Перерезать одиночный зелёный провод', color: 'emerald' },
@@ -44,9 +99,10 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
   {
     id: 'bm-wires-2',
     type: 'wires',
-    serialTag: 'PR-11',
-    title: 'Шина проводов [PR-11]',
-    mathPrompt: 'Решите уравнение: √(3x + 1) = 4. Найдите x.',
+    paragraphCode: '§ 62',
+    serialTag: 'VX-727-M',
+    title: 'Шина проводов',
+    mathPrompt: 'Решите уравнение: \\sqrt{3x + 1} = 4. Найдите x.',
     answerKey: '5',
     correctActionId: 'w_blue_pair',
     explanation: '3x + 1 = 16 ⇒ 3x = 15 ⇒ x = 5.',
@@ -63,88 +119,46 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
       { answerKey: '9', instruction: 'Перерезать 2 рядом стоящих красных провода' },
     ],
   },
-  {
-    id: 'bm-wires-3',
-    type: 'wires',
-    serialTag: 'PR-19',
-    title: 'Жгут детонатора [PR-19]',
-    mathPrompt: 'В треугольнике ABC угол C = 90°, AB = 10, sin A = 0,8. Найдите катет BC.',
-    answerKey: '8',
-    correctActionId: 'w_red_pair',
-    explanation: 'BC = AB · sin A = 10 · 0,8 = 8.',
-    actions: [
-      { id: 'w_red_pair', label: 'Перерезать 2 соседних красных провода', color: 'red' },
-      { id: 'w_amber', label: 'Перерезать жёлтый провод', color: 'amber' },
-      { id: 'w_green', label: 'Перерезать зелёный провод', color: 'emerald' },
-      { id: 'w_blue_pair', label: 'Перерезать 2 соседних синих провода', color: 'blue' },
-    ],
-    manualRules: [
-      { answerKey: '4', instruction: 'Перерезать жёлтый провод' },
-      { answerKey: '6', instruction: 'Перерезать 2 соседних синих провода' },
-      { answerKey: '8', instruction: 'Перерезать 2 соседних красных провода' },
-      { answerKey: '10', instruction: 'Перерезать зелёный провод' },
-    ],
-  },
-  {
-    id: 'bm-wires-4',
-    type: 'wires',
-    serialTag: 'PR-27',
-    title: 'Кабель-мост [PR-27]',
-    mathPrompt: 'Решите уравнение: 2^(x − 1) = 16. Найдите x.',
-    answerKey: '5',
-    correctActionId: 'w_amber',
-    explanation: '2^(x−1) = 2⁴ ⇒ x − 1 = 4 ⇒ x = 5.',
-    actions: [
-      { id: 'w_blue_pair', label: 'Перерезать синий кабель и соседний с ним', color: 'blue' },
-      { id: 'w_red_pair', label: 'Перерезать 2 красных провода', color: 'red' },
-      { id: 'w_amber', label: 'Перерезать жёлтый управляющий провод', color: 'amber' },
-      { id: 'w_green', label: 'Перерезать зелёный провод', color: 'emerald' },
-    ],
-    manualRules: [
-      { answerKey: '3', instruction: 'Перерезать 2 красных провода' },
-      { answerKey: '4', instruction: 'Перерезать зелёный провод' },
-      { answerKey: '5', instruction: 'Перерезать жёлтый управляющий провод' },
-      { answerKey: '6', instruction: 'Перерезать синий кабель и соседний с ним' },
-    ],
-  },
 
-  // ===================== 2. КНОПКИ (BUTTON) =====================
+  // ===================== 2. КНОПКИ (KR) =====================
   {
     id: 'bm-button-1',
     type: 'button',
-    serialTag: 'KN-02',
-    title: 'Пульт импульса [KN-02]',
-    mathPrompt: 'Найдите значение производной функции f(x) = x² + 3x − 7 в точке x_0 = 2.',
+    paragraphCode: '§ 19',
+    serialTag: 'KR-304-C',
+    title: 'Пульт импульса',
+    mathPrompt: 'Найдите значение производной функции f(x) = x^2 + 3x − 7 в точке x_0 = 2.',
     answerKey: '7',
     correctActionId: 'b_reset_twice',
     explanation: "f'(x) = 2x + 3 ⇒ f'(2) = 4 + 3 = 7.",
     actions: [
-      { id: 'b_stop', label: 'Нажать кнопку «СТОП»', color: 'red', sublabel: 'Красный корпус' },
-      { id: 'b_reset_twice', label: 'Дважды нажать «СБРОС»', color: 'blue', sublabel: 'Двойной клик' },
-      { id: 'b_hold_amber', label: 'Зажать жёлтую кнопку «ТЕСТ»', color: 'amber', sublabel: 'Сброс заряда' },
-      { id: 'b_green_pulse', label: 'Нажать «ШУНТ» один раз', color: 'emerald', sublabel: 'Зелёный контакт' },
+      { id: 'b_stop', label: 'Нажать «СТОП»', color: 'red', sublabel: 'Красный корпус' },
+      { id: 'b_reset_twice', label: 'Дважды «СБРОС»', color: 'blue', sublabel: 'Синий корпус' },
+      { id: 'b_hold_amber', label: 'Зажать «ТЕСТ»', color: 'amber', sublabel: 'Жёлтый корпус' },
+      { id: 'b_green_pulse', label: 'Нажать «ШУНТ»', color: 'emerald', sublabel: 'Зелёный корпус' },
     ],
     manualRules: [
-      { answerKey: '4', instruction: 'Нажать кнопку «СТОП»' },
-      { answerKey: '5', instruction: 'Нажать «ШУНТ» один раз' },
-      { answerKey: '7', instruction: 'Дважды нажать «СБРОС»' },
+      { answerKey: '4', instruction: 'Нажать красную кнопку «СТОП»' },
+      { answerKey: '5', instruction: 'Нажать зелёную кнопку «ШУНТ»' },
+      { answerKey: '7', instruction: 'Дважды нажать синюю кнопку «СБРОС»' },
       { answerKey: '9', instruction: 'Зажать жёлтую кнопку «ТЕСТ»' },
     ],
   },
   {
     id: 'bm-button-2',
     type: 'button',
-    serialTag: 'KN-08',
-    title: 'Клавиша блокировки [KN-08]',
-    mathPrompt: 'Найдите площадь трапеции с основаниями 5 и 11 и высотой 4, делённую на 8.',
+    paragraphCode: '§ 71',
+    serialTag: 'KR-861-R',
+    title: 'Клавиша блокировки',
+    mathPrompt: 'Основания трапеции равны 5 и 11, высота 4. Найдите площадь, делённую на 8.',
     answerKey: '4',
     correctActionId: 'b_stop',
-    explanation: 'S = ((5 + 11) / 2) · 4 = 32; 32 / 8 = 4.',
+    explanation: 'S = ((5 + 11)/2) · 4 = 32; 32 / 8 = 4.',
     actions: [
-      { id: 'b_stop', label: 'Нажать красную кнопку «СТОП»', color: 'red', sublabel: 'Аварийная' },
-      { id: 'b_reset_twice', label: 'Дважды нажать «СБРОС»', color: 'blue', sublabel: 'Импульсная' },
-      { id: 'b_green_pulse', label: 'Нажать зелёную кнопку «ПУСК-0»', color: 'emerald', sublabel: 'Обход' },
-      { id: 'b_hold_amber', label: 'Нажать жёлтую кнопку «РАЗРЯД»', color: 'amber', sublabel: 'Контур B' },
+      { id: 'b_stop', label: 'Нажать «СТОП»', color: 'red', sublabel: 'Аварийная' },
+      { id: 'b_reset_twice', label: 'Дважды «СБРОС»', color: 'blue', sublabel: 'Импульсная' },
+      { id: 'b_green_pulse', label: 'Нажать «ПУСК-0»', color: 'emerald', sublabel: 'Обход' },
+      { id: 'b_hold_amber', label: 'Нажать «РАЗРЯД»', color: 'amber', sublabel: 'Контур B' },
     ],
     manualRules: [
       { answerKey: '2', instruction: 'Дважды нажать «СБРОС»' },
@@ -153,44 +167,23 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
       { answerKey: '8', instruction: 'Нажать жёлтую кнопку «РАЗРЯД»' },
     ],
   },
-  {
-    id: 'bm-button-3',
-    type: 'button',
-    serialTag: 'KN-15',
-    title: 'Реле контакта [KN-15]',
-    mathPrompt: 'Вычислите значение выражения: (9 · log_3(27)) / 3.',
-    answerKey: '9',
-    correctActionId: 'b_green_pulse',
-    explanation: 'log₃(27) = 3 ⇒ 9 · 3 / 3 = 9.',
-    actions: [
-      { id: 'b_hold_amber', label: 'Нажать кнопку «КОНТРОЛЬ»', color: 'amber', sublabel: 'Жёлтый блок' },
-      { id: 'b_stop', label: 'Нажать кнопку «СТОП»', color: 'red', sublabel: 'Красный блок' },
-      { id: 'b_green_pulse', label: 'Нажать зелёную кнопку «ШУНТ»', color: 'emerald', sublabel: 'Зелёный блок' },
-      { id: 'b_reset_twice', label: 'Дважды нажать «СБРОС»', color: 'blue', sublabel: 'Синий блок' },
-    ],
-    manualRules: [
-      { answerKey: '3', instruction: 'Нажать кнопку «СТОП»' },
-      { answerKey: '6', instruction: 'Дважды нажать «СБРОС»' },
-      { answerKey: '9', instruction: 'Нажать зелёную кнопку «ШУНТ»' },
-      { answerKey: '12', instruction: 'Нажать кнопку «КОНТРОЛЬ»' },
-    ],
-  },
 
-  // ===================== 3. ТУМБЛЕРЫ (SWITCHES) =====================
+  // ===================== 3. ТУМБЛЕРЫ (DZ) =====================
   {
     id: 'bm-switches-1',
     type: 'switches',
-    serialTag: 'TM-05',
-    title: 'Блок тумблеров [TM-05]',
+    paragraphCode: '§ 23',
+    serialTag: 'DZ-503-T',
+    title: 'Блок тумблеров',
     mathPrompt: 'Даны векторы \\vec{a}(4; −1) и \\vec{b}(3; 9). Найдите их скалярное произведение \\vec{a} · \\vec{b}.',
     answerKey: '3',
     correctActionId: 'sw_13',
     explanation: '4·3 + (−1)·9 = 12 − 9 = 3.',
     actions: [
-      { id: 'sw_13', label: 'Поднять тумблеры 1 и 3', color: 'emerald', sublabel: '[ON · OFF · ON · OFF]' },
-      { id: 'sw_24', label: 'Поднять тумблеры 2 и 4', color: 'blue', sublabel: '[OFF · ON · OFF · ON]' },
-      { id: 'sw_124', label: 'Поднять тумблеры 1, 2 и 4', color: 'amber', sublabel: '[ON · ON · OFF · ON]' },
-      { id: 'sw_only4', label: 'Поднять только тумблер 4', color: 'red', sublabel: '[OFF · OFF · OFF · ON]' },
+      { id: 'sw_13', label: 'Тумблеры 1 и 3', color: 'emerald', sublabel: '[ON · OFF · ON · OFF]' },
+      { id: 'sw_24', label: 'Тумблеры 2 и 4', color: 'blue', sublabel: '[OFF · ON · OFF · ON]' },
+      { id: 'sw_124', label: 'Тумблеры 1, 2 и 4', color: 'amber', sublabel: '[ON · ON · OFF · ON]' },
+      { id: 'sw_only4', label: 'Только тумблер 4', color: 'red', sublabel: '[OFF · OFF · OFF · ON]' },
     ],
     manualRules: [
       { answerKey: '3', instruction: 'Поднять тумблеры 1 и 3 [ON · OFF · ON · OFF]' },
@@ -202,17 +195,18 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
   {
     id: 'bm-switches-2',
     type: 'switches',
-    serialTag: 'TM-14',
-    title: 'Щиток питания [TM-14]',
+    paragraphCode: '§ 76',
+    serialTag: 'DZ-918-E',
+    title: 'Щиток питания',
     mathPrompt: 'Решите уравнение: log_5(2x − 3) = 2. Найдите x.',
     answerKey: '14',
     correctActionId: 'sw_124',
-    explanation: '2x − 3 = 5² = 25 ⇒ 2x = 28 ⇒ x = 14.',
+    explanation: '2x − 3 = 5^2 = 25 ⇒ 2x = 28 ⇒ x = 14.',
     actions: [
-      { id: 'sw_13', label: 'Включить тумблеры 1 и 3', color: 'emerald', sublabel: '[ON · OFF · ON · OFF]' },
-      { id: 'sw_124', label: 'Включить тумблеры 1, 2 и 4', color: 'amber', sublabel: '[ON · ON · OFF · ON]' },
-      { id: 'sw_24', label: 'Включить тумблеры 2 и 4', color: 'blue', sublabel: '[OFF · ON · OFF · ON]' },
-      { id: 'sw_only4', label: 'Включить только тумблер 4', color: 'red', sublabel: '[OFF · OFF · OFF · ON]' },
+      { id: 'sw_13', label: 'Тумблеры 1 и 3', color: 'emerald', sublabel: '[ON · OFF · ON · OFF]' },
+      { id: 'sw_124', label: 'Тумблеры 1, 2 и 4', color: 'amber', sublabel: '[ON · ON · OFF · ON]' },
+      { id: 'sw_24', label: 'Тумблеры 2 и 4', color: 'blue', sublabel: '[OFF · ON · OFF · ON]' },
+      { id: 'sw_only4', label: 'Только тумблер 4', color: 'red', sublabel: '[OFF · OFF · OFF · ON]' },
     ],
     manualRules: [
       { answerKey: '7', instruction: 'Включить тумблеры 1 и 3 [ON · OFF · ON · OFF]' },
@@ -221,44 +215,23 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
       { answerKey: '16', instruction: 'Включить тумблеры 2 и 4 [OFF · ON · OFF · ON]' },
     ],
   },
-  {
-    id: 'bm-switches-3',
-    type: 'switches',
-    serialTag: 'TM-21',
-    title: 'Матрица ключей [TM-21]',
-    mathPrompt: 'В сборнике 25 билетов, в 5 из них есть вопрос по логарифмам. Во сколько раз больше билетов БЕЗ этого вопроса, чем с ним?',
-    answerKey: '4',
-    correctActionId: 'sw_24',
-    explanation: 'Без вопроса 25 − 5 = 20 билетов; 20 / 5 = 4.',
-    actions: [
-      { id: 'sw_only4', label: 'Оставить только тумблер 4', color: 'red', sublabel: '[OFF · OFF · OFF · ON]' },
-      { id: 'sw_24', label: 'Включить тумблеры 2 и 4', color: 'blue', sublabel: '[OFF · ON · OFF · ON]' },
-      { id: 'sw_13', label: 'Включить тумблеры 1 и 3', color: 'emerald', sublabel: '[ON · OFF · ON · OFF]' },
-      { id: 'sw_124', label: 'Включить тумблеры 1, 2 и 4', color: 'amber', sublabel: '[ON · ON · OFF · ON]' },
-    ],
-    manualRules: [
-      { answerKey: '3', instruction: 'Оставить только тумблер 4 [OFF · OFF · OFF · ON]' },
-      { answerKey: '4', instruction: 'Включить тумблеры 2 и 4 [OFF · ON · OFF · ON]' },
-      { answerKey: '5', instruction: 'Включить тумблеры 1 и 3 [ON · OFF · ON · OFF]' },
-      { answerKey: '6', instruction: 'Включить тумблеры 1, 2 и 4 [ON · ON · OFF · ON]' },
-    ],
-  },
 
-  // ===================== 4. ВЕНТИЛЬ / ДИСК ДАВЛЕНИЯ (DIAL) =====================
+  // ===================== 4. ВЕНТИЛЬ (QM) =====================
   {
     id: 'bm-dial-1',
     type: 'dial',
-    serialTag: 'VN-03',
-    title: 'Вентиль давления [VN-03]',
+    paragraphCode: '§ 28',
+    serialTag: 'QM-208-P',
+    title: 'Вентиль давления',
     mathPrompt: 'Объём куба равен 27. Найдите площадь одной его грани.',
     answerKey: '9',
     correctActionId: 'd_3',
-    explanation: 'Ребро куба a = ∛27 = 3; площадь грани S = 3² = 9.',
+    explanation: 'Ребро a = 3; площадь грани S = 3^2 = 9.',
     actions: [
       { id: 'd_1', label: 'Сектор I (45°)', color: 'emerald', sublabel: 'Минимум' },
       { id: 'd_2', label: 'Сектор II (135°)', color: 'blue', sublabel: 'Рабочий' },
       { id: 'd_3', label: 'Сектор III (225°)', color: 'amber', sublabel: 'Сброс' },
-      { id: 'd_4', label: 'Сектор IV (315°)', color: 'red', sublabel: 'Стоп' },
+      { id: 'd_4', label: 'Сектор IV (315°)', color: 'red', sublabel: 'Отсечка' },
     ],
     manualRules: [
       { answerKey: '3', instruction: 'Повернуть вентиль в Сектор I (45°)' },
@@ -270,12 +243,13 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
   {
     id: 'bm-dial-2',
     type: 'dial',
-    serialTag: 'VN-16',
-    title: 'Крио-регулятор [VN-16]',
-    mathPrompt: 'Найдите точку максимума функции y = −x² + 6x − 5.',
+    paragraphCode: '§ 81',
+    serialTag: 'QM-624-V',
+    title: 'Крио-регулятор',
+    mathPrompt: 'Найдите точку максимума функции y = −x^2 + 6x − 5.',
     answerKey: '3',
     correctActionId: 'd_2',
-    explanation: "y' = −2x + 6 = 0 ⇒ x = 3 (ветви вниз — максимум).",
+    explanation: "y' = −2x + 6 = 0 ⇒ x = 3.",
     actions: [
       { id: 'd_1', label: 'Сектор I (45°)', color: 'emerald', sublabel: 'Контур A' },
       { id: 'd_2', label: 'Сектор II (135°)', color: 'blue', sublabel: 'Контур B' },
@@ -289,47 +263,26 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
       { answerKey: '6', instruction: 'Установить вентиль на Сектор III (225°)' },
     ],
   },
-  {
-    id: 'bm-dial-3',
-    type: 'dial',
-    serialTag: 'VN-22',
-    title: 'Барометр-лимб [VN-22]',
-    mathPrompt: 'Вычислите значение выражения: 8^(2/3) + 5⁰.',
-    answerKey: '5',
-    correctActionId: 'd_4',
-    explanation: '8^(2/3) = (∛8)² = 2² = 4; 4 + 1 = 5.',
-    actions: [
-      { id: 'd_1', label: 'Сектор I (45°)', color: 'emerald', sublabel: 'Низкий' },
-      { id: 'd_2', label: 'Сектор II (135°)', color: 'blue', sublabel: 'Средний' },
-      { id: 'd_3', label: 'Сектор III (225°)', color: 'amber', sublabel: 'Сброс' },
-      { id: 'd_4', label: 'Сектор IV (315°)', color: 'red', sublabel: 'Отсечка' },
-    ],
-    manualRules: [
-      { answerKey: '4', instruction: 'Повернуть лимб на Сектор I (45°)' },
-      { answerKey: '5', instruction: 'Повернуть лимб на Сектор IV (315°)' },
-      { answerKey: '7', instruction: 'Повернуть лимб на Сектор II (135°)' },
-      { answerKey: '9', instruction: 'Повернуть лимб на Сектор III (225°)' },
-    ],
-  },
 
-  // ===================== 5. КЛАВИАТУРА СИМВОЛОВ (SYMBOLS) =====================
+  // ===================== 5. СИМВОЛЫ (LT) =====================
   {
     id: 'bm-sym-1',
     type: 'symbols',
-    serialTag: 'KL-07',
-    title: 'Кодовая панель символов [KL-07]',
-    mathPrompt: 'Найдите значение выражения: 12 · (sin² 17° + cos² 17°).',
+    paragraphCode: '§ 34',
+    serialTag: 'LT-315-S',
+    title: 'Панель символов',
+    mathPrompt: 'Найдите значение выражения: 12 · (sin^2 17° + cos^2 17°).',
     answerKey: '12',
     correctActionId: 'sym_int_delta',
-    explanation: 'sin²α + cos²α = 1 ⇒ 12 · 1 = 12.',
+    explanation: 'sin^2 α + cos^2 α = 1 ⇒ 12 · 1 = 12.',
     actions: [
-      { id: 'sym_sigma_pi', label: 'Пара: ∑ → π', symbol: '∑ π', color: 'blue' },
-      { id: 'sym_int_delta', label: 'Пара: ∫ → Δ', symbol: '∫ Δ', color: 'emerald' },
-      { id: 'sym_sqrt_inf', label: 'Пара: √ → ∞', symbol: '√ ∞', color: 'amber' },
-      { id: 'sym_alpha_phi', label: 'Пара: α → Φ', symbol: 'α Φ', color: 'red' },
+      { id: 'sym_sigma_pi', label: '∑ → π', symbol: '∑ π', color: 'blue' },
+      { id: 'sym_int_delta', label: '∫ → Δ', symbol: '∫ Δ', color: 'emerald' },
+      { id: 'sym_sqrt_inf', label: '√ → ∞', symbol: '√ ∞', color: 'amber' },
+      { id: 'sym_alpha_phi', label: 'α → Φ', symbol: 'α Φ', color: 'red' },
     ],
     manualRules: [
-      { answerKey: '1', instruction: 'Нажать пару символов: ∑ → π' },
+      { answerKey: '2', instruction: 'Нажать пару символов: ∑ → π' },
       { answerKey: '6', instruction: 'Нажать пару символов: √ → ∞' },
       { answerKey: '12', instruction: 'Нажать пару символов: ∫ → Δ' },
       { answerKey: '24', instruction: 'Нажать пару символов: α → Φ' },
@@ -338,17 +291,18 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
   {
     id: 'bm-sym-2',
     type: 'symbols',
-    serialTag: 'KL-13',
-    title: 'Шифропанель [KL-13]',
-    mathPrompt: 'Средняя линия трапеции равна 7, одно из оснований равно 4. Найдите второе основание.',
+    paragraphCode: '§ 84',
+    serialTag: 'LT-829-N',
+    title: 'Матрица глифов',
+    mathPrompt: 'Средняя линия трапеции равна 7, одно основание 4. Найдите второе основание.',
     answerKey: '10',
     correctActionId: 'sym_sqrt_inf',
-    explanation: '(4 + b) / 2 = 7 ⇒ 4 + b = 14 ⇒ b = 10.',
+    explanation: '(4 + b) / 2 = 7 ⇒ b = 10.',
     actions: [
-      { id: 'sym_sigma_pi', label: 'Пара: ∑ → π', symbol: '∑ π', color: 'blue' },
-      { id: 'sym_int_delta', label: 'Пара: ∫ → Δ', symbol: '∫ Δ', color: 'emerald' },
-      { id: 'sym_sqrt_inf', label: 'Пара: √ → ∞', symbol: '√ ∞', color: 'amber' },
-      { id: 'sym_alpha_phi', label: 'Пара: α → Φ', symbol: 'α Φ', color: 'red' },
+      { id: 'sym_sigma_pi', label: '∑ → π', symbol: '∑ π', color: 'blue' },
+      { id: 'sym_int_delta', label: '∫ → Δ', symbol: '∫ Δ', color: 'emerald' },
+      { id: 'sym_sqrt_inf', label: '√ → ∞', symbol: '√ ∞', color: 'amber' },
+      { id: 'sym_alpha_phi', label: 'α → Φ', symbol: 'α Φ', color: 'red' },
     ],
     manualRules: [
       { answerKey: '5', instruction: 'Ввести пару символов: α → Φ' },
@@ -357,28 +311,259 @@ export const BOMB_MODULE_TEMPLATES: BombModuleTemplate[] = [
       { answerKey: '11', instruction: 'Ввести пару символов: ∫ → Δ' },
     ],
   },
+
+  // ===================== 6. КОДОВЫЙ БЛОК (BX) =====================
   {
-    id: 'bm-sym-3',
-    type: 'symbols',
-    serialTag: 'KL-18',
-    title: 'Матрица глифов [KL-18]',
-    mathPrompt: 'Во сколько раз увеличится площадь круга, если его радиус увеличить в 2 раза?',
-    answerKey: '4',
-    correctActionId: 'sym_alpha_phi',
-    explanation: 'S = πR²; при увеличении радиуса в 2 раза площадь вырастает в 2² = 4 раза.',
+    id: 'bm-keypad-1',
+    type: 'keypad',
+    paragraphCode: '§ 39',
+    serialTag: 'BX-412-K',
+    title: 'Кодовый блок',
+    mathPrompt: 'В треугольнике ABC угол C = 90°, AB = 10, sin A = 0,8. Найдите катет BC.',
+    answerKey: '8',
+    correctActionId: 'kp_407',
+    explanation: 'BC = AB · sin A = 10 · 0,8 = 8.',
     actions: [
-      { id: 'sym_sigma_pi', label: 'Пара: ∑ → π', symbol: '∑ π', color: 'blue' },
-      { id: 'sym_int_delta', label: 'Пара: ∫ → Δ', symbol: '∫ Δ', color: 'emerald' },
-      { id: 'sym_sqrt_inf', label: 'Пара: √ → ∞', symbol: '√ ∞', color: 'amber' },
-      { id: 'sym_alpha_phi', label: 'Пара: α → Φ', symbol: 'α Φ', color: 'red' },
+      { id: 'kp_194', label: 'Код 194', symbol: '194', color: 'slate', sublabel: 'Контур α' },
+      { id: 'kp_407', label: 'Код 407', symbol: '407', color: 'emerald', sublabel: 'Контур β' },
+      { id: 'kp_628', label: 'Код 628', symbol: '628', color: 'blue', sublabel: 'Контур γ' },
+      { id: 'kp_851', label: 'Код 851', symbol: '851', color: 'amber', sublabel: 'Контур δ' },
     ],
     manualRules: [
-      { answerKey: '2', instruction: 'Активировать пару: ∑ → π' },
-      { answerKey: '4', instruction: 'Активировать пару: α → Φ' },
-      { answerKey: '6', instruction: 'Активировать пару: ∫ → Δ' },
-      { answerKey: '8', instruction: 'Активировать пару: √ → ∞' },
+      { answerKey: '4', instruction: 'Ввести сервисный код 194' },
+      { answerKey: '6', instruction: 'Ввести сервисный код 628' },
+      { answerKey: '8', instruction: 'Ввести сервисный код 407' },
+      { answerKey: '10', instruction: 'Ввести сервисный код 851' },
     ],
   },
+  {
+    id: 'bm-keypad-2',
+    type: 'keypad',
+    paragraphCode: '§ 87',
+    serialTag: 'BX-736-D',
+    title: 'Шифрозамок',
+    mathPrompt: 'Решите уравнение: 2^(x − 1) = 16. Найдите x.',
+    answerKey: '5',
+    correctActionId: 'kp_730',
+    explanation: '2^(x−1) = 2^4 ⇒ x − 1 = 4 ⇒ x = 5.',
+    actions: [
+      { id: 'kp_215', label: 'Код 215', symbol: '215', color: 'blue', sublabel: 'Линия 1' },
+      { id: 'kp_509', label: 'Код 509', symbol: '509', color: 'amber', sublabel: 'Линия 2' },
+      { id: 'kp_730', label: 'Код 730', symbol: '730', color: 'emerald', sublabel: 'Линия 3' },
+      { id: 'kp_944', label: 'Код 944', symbol: '944', color: 'red', sublabel: 'Линия 4' },
+    ],
+    manualRules: [
+      { answerKey: '3', instruction: 'Ввести код отключения 215' },
+      { answerKey: '4', instruction: 'Ввести код отключения 509' },
+      { answerKey: '5', instruction: 'Ввести код отключения 730' },
+      { answerKey: '6', instruction: 'Ввести код отключения 944' },
+    ],
+  },
+
+  // ===================== 7. ПОЛЗУНКИ (HN) =====================
+  {
+    id: 'bm-sliders-1',
+    type: 'sliders',
+    paragraphCode: '§ 44',
+    serialTag: 'HN-509-H',
+    title: 'Реостат-ползунки',
+    mathPrompt: 'Вычислите значение выражения: 8^(2/3) + 5^0.',
+    answerKey: '5',
+    correctActionId: 'sl_70_30',
+    explanation: '8^(2/3) = 4; 4 + 1 = 5.',
+    actions: [
+      { id: 'sl_25_75', label: 'A: 25% · B: 75%', color: 'blue', sublabel: '25|75' },
+      { id: 'sl_50_50', label: 'A: 50% · B: 50%', color: 'emerald', sublabel: '50|50' },
+      { id: 'sl_70_30', label: 'A: 70% · B: 30%', color: 'amber', sublabel: '70|30' },
+      { id: 'sl_90_10', label: 'A: 90% · B: 10%', color: 'red', sublabel: '90|10' },
+    ],
+    manualRules: [
+      { answerKey: '3', instruction: 'Выставить ползунки A: 25% · B: 75%' },
+      { answerKey: '5', instruction: 'Выставить ползунки A: 70% · B: 30%' },
+      { answerKey: '7', instruction: 'Выставить ползунки A: 50% · B: 50%' },
+      { answerKey: '9', instruction: 'Выставить ползунки A: 90% · B: 10%' },
+    ],
+  },
+  {
+    id: 'bm-sliders-2',
+    type: 'sliders',
+    paragraphCode: '§ 89',
+    serialTag: 'HN-827-X',
+    title: 'Балансир тока',
+    mathPrompt: 'Во сколько раз увеличится площадь круга, если радиус увеличить в 2 раза?',
+    answerKey: '4',
+    correctActionId: 'sl_25_75',
+    explanation: 'S = πR^2 ⇒ при росте R в 2 раза площадь растёт в 4 раза.',
+    actions: [
+      { id: 'sl_25_75', label: 'A: 25% · B: 75%', color: 'blue', sublabel: '25|75' },
+      { id: 'sl_50_50', label: 'A: 50% · B: 50%', color: 'emerald', sublabel: '50|50' },
+      { id: 'sl_70_30', label: 'A: 70% · B: 30%', color: 'amber', sublabel: '70|30' },
+      { id: 'sl_90_10', label: 'A: 90% · B: 10%', color: 'red', sublabel: '90|10' },
+    ],
+    manualRules: [
+      { answerKey: '2', instruction: 'Выставить ползунки A: 50% · B: 50%' },
+      { answerKey: '4', instruction: 'Выставить ползунки A: 25% · B: 75%' },
+      { answerKey: '6', instruction: 'Выставить ползунки A: 90% · B: 10%' },
+      { answerKey: '8', instruction: 'Выставить ползунки A: 70% · B: 30%' },
+    ],
+  },
+
+  // ===================== 8. ПРЕДОХРАНИТЕЛИ (GP) =====================
+  {
+    id: 'bm-fuse-1',
+    type: 'fuse',
+    paragraphCode: '§ 48',
+    serialTag: 'GP-614-F',
+    title: 'Колодка предохранителей',
+    mathPrompt: 'Вычислите значение выражения: log_3(54) − log_3(2).',
+    answerKey: '3',
+    correctActionId: 'fs_b',
+    explanation: 'log_3(54/2) = log_3(27) = 3.',
+    actions: [
+      { id: 'fs_a', label: 'Извлечь патрон F-1 (5А)', color: 'red', sublabel: '5А' },
+      { id: 'fs_b', label: 'Извлечь патрон F-2 (10А)', color: 'amber', sublabel: '10А' },
+      { id: 'fs_c', label: 'Извлечь патрон F-3 (15А)', color: 'blue', sublabel: '15А' },
+      { id: 'fs_d', label: 'Извлечь патрон F-4 (20А)', color: 'emerald', sublabel: '20А' },
+    ],
+    manualRules: [
+      { answerKey: '2', instruction: 'Извлечь патрон F-1 (5А)' },
+      { answerKey: '3', instruction: 'Извлечь патрон F-2 (10А)' },
+      { answerKey: '4', instruction: 'Извлечь патрон F-3 (15А)' },
+      { answerKey: '9', instruction: 'Извлечь патрон F-4 (20А)' },
+    ],
+  },
+  {
+    id: 'bm-fuse-2',
+    type: 'fuse',
+    paragraphCode: '§ 91',
+    serialTag: 'GP-931-Z',
+    title: 'Высоковольтный шунт',
+    mathPrompt: 'В сборнике 25 билетов, в 5 есть логарифмы. Во сколько раз больше билетов без них?',
+    answerKey: '4',
+    correctActionId: 'fs_d',
+    explanation: 'Без темы 20 билетов; 20 / 5 = 4.',
+    actions: [
+      { id: 'fs_a', label: 'Извлечь патрон F-1 (5А)', color: 'red', sublabel: '5А' },
+      { id: 'fs_b', label: 'Извлечь патрон F-2 (10А)', color: 'amber', sublabel: '10А' },
+      { id: 'fs_c', label: 'Извлечь патрон F-3 (15А)', color: 'blue', sublabel: '15А' },
+      { id: 'fs_d', label: 'Извлечь патрон F-4 (20А)', color: 'emerald', sublabel: '20А' },
+    ],
+    manualRules: [
+      { answerKey: '3', instruction: 'Извлечь патрон F-3 (15А)' },
+      { answerKey: '4', instruction: 'Извлечь патрон F-4 (20А)' },
+      { answerKey: '5', instruction: 'Извлечь патрон F-1 (5А)' },
+      { answerKey: '6', instruction: 'Извлечь патрон F-2 (10А)' },
+    ],
+  },
+
+  // ===================== 9. ЧАСТОТА (RF) =====================
+  {
+    id: 'bm-freq-1',
+    type: 'frequency',
+    paragraphCode: '§ 53',
+    serialTag: 'RF-708-W',
+    title: 'Радиодетонатор',
+    mathPrompt: 'Найдите значение производной f(x) = x^3 − 4x в точке x_0 = 2.',
+    answerKey: '8',
+    correctActionId: 'fr_104',
+    explanation: "f'(x) = 3x^2 − 4 ⇒ f'(2) = 12 − 4 = 8.",
+    actions: [
+      { id: 'fr_88', label: '88.5 МГц', color: 'blue', sublabel: 'Канал L' },
+      { id: 'fr_96', label: '96.2 МГц', color: 'amber', sublabel: 'Канал M' },
+      { id: 'fr_104', label: '104.8 МГц', color: 'emerald', sublabel: 'Канал H' },
+      { id: 'fr_112', label: '112.0 МГц', color: 'red', sublabel: 'Канал X' },
+    ],
+    manualRules: [
+      { answerKey: '4', instruction: 'Настроить глушилку на 88.5 МГц' },
+      { answerKey: '6', instruction: 'Настроить глушилку на 96.2 МГц' },
+      { answerKey: '8', instruction: 'Настроить глушилку на 104.8 МГц' },
+      { answerKey: '12', instruction: 'Настроить глушилку на 112.0 МГц' },
+    ],
+  },
+  {
+    id: 'bm-freq-2',
+    type: 'frequency',
+    paragraphCode: '§ 93',
+    serialTag: 'RF-942-Q',
+    title: 'Приёмник сигнала',
+    mathPrompt: 'Найдите корень уравнения \\sqrt{x + 9} = 5.',
+    answerKey: '16',
+    correctActionId: 'fr_96',
+    explanation: 'x + 9 = 25 ⇒ x = 16.',
+    actions: [
+      { id: 'fr_88', label: '88.5 МГц', color: 'blue', sublabel: 'Канал L' },
+      { id: 'fr_96', label: '96.2 МГц', color: 'amber', sublabel: 'Канал M' },
+      { id: 'fr_104', label: '104.8 МГц', color: 'emerald', sublabel: 'Канал H' },
+      { id: 'fr_112', label: '112.0 МГц', color: 'red', sublabel: 'Канал X' },
+    ],
+    manualRules: [
+      { answerKey: '14', instruction: 'Настроить глушилку на 88.5 МГц' },
+      { answerKey: '16', instruction: 'Настроить глушилку на 96.2 МГц' },
+      { answerKey: '25', instruction: 'Настроить глушилку на 112.0 МГц' },
+      { answerKey: '34', instruction: 'Настроить глушилку на 104.8 МГц' },
+    ],
+  },
+
+  // ===================== 10. КЛАПАНЫ (CL) =====================
+  {
+    id: 'bm-valve-1',
+    type: 'valve',
+    paragraphCode: '§ 57',
+    serialTag: 'CL-805-B',
+    title: 'Пневмоклапаны',
+    mathPrompt: 'Диагонали ромба равны 6 и 8. Найдите сторону ромба.',
+    answerKey: '5',
+    correctActionId: 'vl_c',
+    explanation: 'Половины диагоналей 3 и 4 ⇒ сторона \\sqrt{3^2 + 4^2} = 5.',
+    actions: [
+      { id: 'vl_a', label: 'Стравить контур N₂', color: 'blue', sublabel: 'Азот' },
+      { id: 'vl_b', label: 'Стравить контур CO₂', color: 'slate', sublabel: 'Углекислота' },
+      { id: 'vl_c', label: 'Стравить контур Ar', color: 'emerald', sublabel: 'Аргон' },
+      { id: 'vl_d', label: 'Стравить контур O₂', color: 'red', sublabel: 'Кислород' },
+    ],
+    manualRules: [
+      { answerKey: '4', instruction: 'Открыть клапан сброса N₂ (Азот)' },
+      { answerKey: '5', instruction: 'Открыть клапан сброса Ar (Аргон)' },
+      { answerKey: '7', instruction: 'Открыть клапан сброса CO₂ (Углекислота)' },
+      { answerKey: '10', instruction: 'Открыть клапан сброса O₂ (Кислород)' },
+    ],
+  },
+  {
+    id: 'bm-valve-2',
+    type: 'valve',
+    paragraphCode: '§ 96',
+    serialTag: 'CL-919-J',
+    title: 'Гидрозатвор',
+    mathPrompt: 'Найдите значение выражения: \\frac{9 · log_3(27)}{3}.',
+    answerKey: '9',
+    correctActionId: 'vl_a',
+    explanation: 'log_3(27) = 3 ⇒ 9 · 3 / 3 = 9.',
+    actions: [
+      { id: 'vl_a', label: 'Стравить контур N₂', color: 'blue', sublabel: 'Азот' },
+      { id: 'vl_b', label: 'Стравить контур CO₂', color: 'slate', sublabel: 'Углекислота' },
+      { id: 'vl_c', label: 'Стравить контур Ar', color: 'emerald', sublabel: 'Аргон' },
+      { id: 'vl_d', label: 'Стравить контур O₂', color: 'red', sublabel: 'Кислород' },
+    ],
+    manualRules: [
+      { answerKey: '3', instruction: 'Открыть клапан сброса O₂ (Кислород)' },
+      { answerKey: '6', instruction: 'Открыть клапан сброса CO₂ (Углекислота)' },
+      { answerKey: '9', instruction: 'Открыть клапан сброса N₂ (Азот)' },
+      { answerKey: '12', instruction: 'Открыть клапан сброса Ar (Аргон)' },
+    ],
+  },
+];
+
+const ALL_BOMB_MODULE_TYPES: BombModuleType[] = [
+  'wires',
+  'button',
+  'switches',
+  'dial',
+  'symbols',
+  'keypad',
+  'sliders',
+  'fuse',
+  'frequency',
+  'valve',
 ];
 
 function shufflePick<T>(arr: T[]): T[] {
@@ -390,25 +575,58 @@ function shufflePick<T>(arr: T[]): T[] {
   return copy;
 }
 
+const SEAL_POOL: Array<{ color: BombCasingInfo['sealColor']; label: string }> = [
+  { color: 'red', label: 'КРАСНАЯ' },
+  { color: 'blue', label: 'СИНЯЯ' },
+  { color: 'amber', label: 'ЖЁЛТАЯ' },
+  { color: 'emerald', label: 'ЗЕЛЁНАЯ' },
+];
+
+const SERIAL_LETTERS = 'ABCDEFGHKMNPRSTVWXZ';
+const SUFFIX_LETTERS = 'ABCDFGHKMNPQRSTVXZ';
+
+export function generateBombCasing(): BombCasingInfo {
+  const l1 = SERIAL_LETTERS[Math.floor(Math.random() * SERIAL_LETTERS.length)];
+  const l2 = SERIAL_LETTERS[Math.floor(Math.random() * SERIAL_LETTERS.length)];
+  const d1 = Math.floor(Math.random() * 9) + 1;
+  const d2 = Math.floor(Math.random() * 10);
+  const d3 = Math.floor(Math.random() * 10);
+  const lastDigit = Math.floor(Math.random() * 10);
+  const serialNumber = `${d1}${l1}${d2}-${l2}${d3}${lastDigit}`;
+
+  const batteries = 1 + Math.floor(Math.random() * 4); // 1..4
+  const indicators: BombIndicatorCode[] = ['SIG', 'CAR', 'FRK', 'BOB'];
+  const indicator = indicators[Math.floor(Math.random() * indicators.length)];
+  const seal = SEAL_POOL[Math.floor(Math.random() * SEAL_POOL.length)];
+
+  return {
+    serialNumber,
+    serialLastDigitEven: lastDigit % 2 === 0,
+    batteries,
+    indicator,
+    sealColor: seal.color,
+    sealLabel: seal.label,
+  };
+}
+
 /**
- * Generates a diverse set of bomb modules for a round (always mixing different compartment types:
- * wires, button, switches, dial, symbols), avoiding duplicates across rounds when possible.
+ * Generates a diverse set of bomb sectors for a round (mixing up to 10 unique compartment types).
+ * Each spawned sector receives a fresh complex ordnance cipher like "VX-418-K" so players cannot memorize!
  */
 export function selectBombModulesForRound(
-  moduleCount = 4,
+  requestedCount = 0,
   usedTemplateIds?: Set<string>
 ): BombModuleTemplate[] {
-  const typesOrder: BombModuleType[] = shufflePick([
-    'wires',
-    'button',
-    'switches',
-    'dial',
-    'symbols',
-  ]);
+  const targetCount =
+    requestedCount === 0
+      ? 5 + Math.floor(Math.random() * 4) // random 5..8
+      : Math.min(10, Math.max(3, Math.floor(requestedCount)));
+
+  const typesOrder = shufflePick(ALL_BOMB_MODULE_TYPES);
   const chosen: BombModuleTemplate[] = [];
 
   for (const t of typesOrder) {
-    if (chosen.length >= moduleCount) break;
+    if (chosen.length >= targetCount) break;
     const candidates = BOMB_MODULE_TEMPLATES.filter((m) => m.type === t);
     const fresh = usedTemplateIds
       ? candidates.filter((m) => !usedTemplateIds.has(m.id))
@@ -416,10 +634,99 @@ export function selectBombModulesForRound(
     const pool = fresh.length > 0 ? fresh : candidates;
     const pick = shufflePick(pool)[0];
     if (pick) {
-      chosen.push(pick);
       usedTemplateIds?.add(pick.id);
+      const prefix = BOMB_SECTOR_PREFIX_LEGEND[t].prefix;
+      const num = 100 + Math.floor(Math.random() * 899);
+      const suffix = SUFFIX_LETTERS[Math.floor(Math.random() * SUFFIX_LETTERS.length)];
+      chosen.push({
+        ...pick,
+        serialTag: `${prefix}-${num}-${suffix}`,
+      });
     }
   }
 
   return chosen;
+}
+
+/**
+ * Builds the KTANE 10x4 Master Routing Table (Таблица 1 в начале инструкции).
+ * The active bomb's casingColumn ALWAYS maps each active module's cipherPrefix to its true paragraphCode,
+ * while the other 3 columns contain plausible decoy paragraphs from the same or neighboring families!
+ * Rows are deliberately shuffled in a scrambled order so the Instructor must scan the table carefully.
+ */
+export function buildBombRoutingTable(
+  activeModules: BombModuleTemplate[],
+  casing: BombCasingInfo
+): BombRoutingRow[] {
+  const activeCol = getCasingColumnIndex(casing);
+  const activeByType = new Map<BombModuleType, BombModuleTemplate>();
+  for (const m of activeModules) {
+    activeByType.set(m.type, m);
+  }
+
+  const allParagraphs = BOMB_MODULE_TEMPLATES.map((t) => t.paragraphCode);
+  const scrambledTypes = shufflePick(ALL_BOMB_MODULE_TYPES);
+
+  return scrambledTypes.map((type) => {
+    const prefix = BOMB_SECTOR_PREFIX_LEGEND[type].prefix;
+    const familyTemplates = BOMB_MODULE_TEMPLATES.filter((t) => t.type === type);
+    const activeMod = activeByType.get(type);
+    const trueParagraph = activeMod ? activeMod.paragraphCode : familyTemplates[0].paragraphCode;
+    const siblingDecoy =
+      familyTemplates.find((t) => t.paragraphCode !== trueParagraph)?.paragraphCode ||
+      allParagraphs[0];
+
+    const otherDecoys = shufflePick(
+      allParagraphs.filter((p) => p !== trueParagraph && p !== siblingDecoy)
+    );
+
+    const cols: [string, string, string, string] = [
+      siblingDecoy,
+      otherDecoys[0] || siblingDecoy,
+      otherDecoys[1] || siblingDecoy,
+      siblingDecoy,
+    ];
+    cols[activeCol] = trueParagraph;
+
+    // Ensure at least one decoy column holds the sibling module of the exact same type for authentic KTANE misdirection!
+    const decoyIndices = [0, 1, 2, 3].filter((c) => c !== activeCol);
+    cols[decoyIndices[0]] = siblingDecoy;
+    cols[decoyIndices[1]] = otherDecoys[0] || siblingDecoy;
+    cols[decoyIndices[2]] = otherDecoys[1] || siblingDecoy;
+
+    return {
+      cipherPrefix: prefix,
+      paragraphs: cols,
+    };
+  });
+}
+
+/**
+ * Builds the COMPLETE 20-paragraph KTANE Field Manual sorted numerically by paragraphCode (§ 14 .. § 96).
+ * Every rule's answerKey is shifted by the bomb's lit indicator offset (SIG=0, CAR=+1, FRK=-1, BOB=+2),
+ * so the Instructor must BOTH decode the paragraph in Table 1 AND apply Table 2's indicator adjustment!
+ */
+export function buildBombFullManual(casing: BombCasingInfo): BombManualSection[] {
+  const offset = getIndicatorOffset(casing.indicator);
+
+  return [...BOMB_MODULE_TEMPLATES]
+    .sort((a, b) => {
+      const na = parseInt(a.paragraphCode.replace(/\D/g, ''), 10) || 0;
+      const nb = parseInt(b.paragraphCode.replace(/\D/g, ''), 10) || 0;
+      return na - nb;
+    })
+    .map((tpl) => ({
+      paragraphCode: tpl.paragraphCode,
+      moduleId: tpl.id,
+      type: tpl.type,
+      title: tpl.title,
+      rules: tpl.manualRules.map((rule) => {
+        const numeric = Number(rule.answerKey);
+        const shiftedKey = Number.isFinite(numeric) ? String(numeric + offset) : rule.answerKey;
+        return {
+          answerKey: shiftedKey,
+          instruction: rule.instruction,
+        };
+      }),
+    }));
 }

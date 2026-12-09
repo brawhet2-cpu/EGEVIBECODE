@@ -44,21 +44,22 @@ export const CreateRoomModal: React.FC<Props> = ({
   const [settings, setSettings] = useState<RoomSettings>(() => {
     const base = { ...DEFAULT_ROOM_SETTINGS, ...initialSettings };
     if (isQuestMode(base.mode) && initialSettings?.roundsCount === undefined) {
-      base.correctPoints = 15;
-      base.wrongPenalty = -5;
-      base.timeoutPenalty = -5;
+      base.correctPoints = 0;
+      base.wrongPenalty = 0;
+      base.timeoutPenalty = 0;
       base.roundsCount = 3;
       base.timePerRoundSec = 180;
       base.questLives = 3;
-      base.hideLiveLeaderboard = false;
+      base.hideLiveLeaderboard = true;
     } else if (base.mode === 'bomb_defusal' && initialSettings?.roundsCount === undefined) {
-      base.correctPoints = 10;
-      base.wrongPenalty = -3;
-      base.timeoutPenalty = -5;
-      base.roundsCount = 3;
-      base.timePerRoundSec = 120;
+      base.correctPoints = 0;
+      base.wrongPenalty = 0;
+      base.timeoutPenalty = 0;
+      base.roundsCount = 1;
+      base.timePerRoundSec = 240;
       base.bombStrikes = 3;
-      base.hideLiveLeaderboard = false;
+      base.bombSectorsCount = 0;
+      base.hideLiveLeaderboard = true;
     }
     return base;
   });
@@ -112,21 +113,22 @@ export const CreateRoomModal: React.FC<Props> = ({
       patch.timePerRoundSec = 60;
       patch.hideLiveLeaderboard = true;
     } else if (mode === 'bomb_defusal') {
-      patch.correctPoints = 10;
-      patch.wrongPenalty = -3;
-      patch.timeoutPenalty = -5;
-      patch.roundsCount = 3;
-      patch.timePerRoundSec = 120;
+      patch.correctPoints = 0;
+      patch.wrongPenalty = 0;
+      patch.timeoutPenalty = 0;
+      patch.roundsCount = 1;
+      patch.timePerRoundSec = 240;
       patch.bombStrikes = 3;
-      patch.hideLiveLeaderboard = false;
+      patch.bombSectorsCount = 0;
+      patch.hideLiveLeaderboard = true;
     } else if (isQuestMode(mode)) {
-      patch.correctPoints = 15;
-      patch.wrongPenalty = -5;
-      patch.timeoutPenalty = -5;
+      patch.correctPoints = 0;
+      patch.wrongPenalty = 0;
+      patch.timeoutPenalty = 0;
       patch.roundsCount = 3;
       patch.timePerRoundSec = 180;
       patch.questLives = 3;
-      patch.hideLiveLeaderboard = false;
+      patch.hideLiveLeaderboard = true;
     }
     setSettings((prev) => ({ ...prev, ...patch }));
   };

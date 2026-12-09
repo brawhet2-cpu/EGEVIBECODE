@@ -37,6 +37,10 @@ export function isQuestMode(mode: GameMode): mode is EscapeQuestId {
   );
 }
 
+export function isCoopMode(mode: GameMode): boolean {
+  return isQuestMode(mode) || mode === 'bomb_defusal';
+}
+
 export type RoomStatus =
   | 'lobby'
   | 'countdown'
@@ -83,6 +87,7 @@ export interface RoomSettings {
   wordCompetitiveFirst: boolean;
   // Bomb Defusal specifics
   bombStrikes: number; // allowed mistakes before detonation (1..5)
+  bombSectorsCount: number; // 0 = random (5..8), or fixed 3..10
 }
 
 export type DiagramSpec =
@@ -362,8 +367,19 @@ export interface EscapeRoomPublic {
   objects: EscapeObjectPublic[];
 }
 
+export type EscapeEventKind =
+  | 'station_breach'
+  | 'bunker_radiation'
+  | 'cipher_candles'
+  | 'obs_eclipse';
+
+export type EscapeEventTone = 'red' | 'amber' | 'violet' | 'crimson';
+
 export interface EscapeAlarmPublic {
   id: string;
+  eventKind: EscapeEventKind;
+  visualTone: EscapeEventTone;
+  subtitle: string;
   title: string;
   prompt: string;
   options: string[];
@@ -379,7 +395,17 @@ export interface EscapeActionFeedback {
   timestamp: number;
 }
 
-export type BombModuleType = 'wires' | 'button' | 'switches' | 'dial' | 'symbols';
+export type BombModuleType =
+  | 'wires'
+  | 'button'
+  | 'switches'
+  | 'dial'
+  | 'symbols'
+  | 'keypad'
+  | 'sliders'
+  | 'fuse'
+  | 'frequency'
+  | 'valve';
 
 export interface BombActionOption {
   id: string;
@@ -394,6 +420,23 @@ export interface BombManualRule {
   instruction: string;
 }
 
+export type BombIndicatorCode = 'SIG' | 'CAR' | 'FRK' | 'BOB';
+
+export interface BombCasingInfo {
+  serialNumber: string;
+  serialLastDigitEven: boolean;
+  batteries: number;
+  indicator: BombIndicatorCode;
+  sealColor: 'red' | 'blue' | 'amber' | 'emerald';
+  sealLabel: string;
+}
+
+export interface BombRoutingRow {
+  cipherPrefix: string;
+  /** 4 columns: [Even S/N + 1 bat, Even S/N + >=2 bat, Odd S/N + 1 bat, Odd S/N + >=2 bat] */
+  paragraphs: [string, string, string, string];
+}
+
 export interface BombModulePublic {
   id: string;
   type: BombModuleType;
@@ -406,9 +449,9 @@ export interface BombModulePublic {
 }
 
 export interface BombManualSection {
+  paragraphCode: string;
   moduleId: string;
   type: BombModuleType;
-  serialTag: string;
   title: string;
   rules: BombManualRule[];
 }
@@ -418,7 +461,9 @@ export interface BombStatePublic {
   strikesLeft: number;
   maxStrikes: number;
   activeModuleIndex: number;
+  casing: BombCasingInfo | null;
   modules: BombModulePublic[];
+  routingTable: BombRoutingRow[] | null;
   manual: BombManualSection[] | null;
   lastActionText: string | null;
   lastActionTone: 'info' | 'success' | 'error' | null;

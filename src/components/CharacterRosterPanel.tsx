@@ -1,6 +1,6 @@
 import React from 'react';
-import { Crown, CheckCircle2, Pencil, Hourglass, EyeOff, Heart, Skull } from 'lucide-react';
-import { GameMode, PlayerPublicState, isQuestMode } from '../shared/types';
+import { Crown, CheckCircle2, Pencil, Hourglass, EyeOff, Heart, Skull, Users } from 'lucide-react';
+import { GameMode, PlayerPublicState, isCoopMode, isQuestMode } from '../shared/types';
 import { getAnimalMeta } from '../shared/animals';
 import { AnimalAvatar } from './AnimalAvatar';
 
@@ -20,18 +20,24 @@ export const CharacterRosterPanel: React.FC<Props> = React.memo(({
   guessedPlayerIds,
 }) => {
   const isDrawMode = mode === 'draw_guess' || mode === 'draw_custom';
+  const isCoop = isCoopMode(mode);
   const isSyncLike =
     mode === 'sync_blitz' ||
     mode === 'survival_knockout' ||
-    mode === 'true_false_blitz' ||
-    isQuestMode(mode);
+    mode === 'true_false_blitz';
 
   return (
     <div className="surface-card rounded-2xl overflow-hidden">
       <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <EyeOff className="w-4 h-4 text-violet-400" />
-          <h3 className="text-sm font-bold">Участники (интрига до финала)</h3>
+          {isCoop ? (
+            <Users className="w-4 h-4 text-emerald-400" />
+          ) : (
+            <EyeOff className="w-4 h-4 text-violet-400" />
+          )}
+          <h3 className="text-sm font-bold">
+            {isCoop ? 'Команда миссии' : 'Участники (интрига до финала)'}
+          </h3>
         </div>
         <span className="text-xs font-mono text-slate-300 tabular-nums">{players.length}</span>
       </div>
@@ -84,6 +90,10 @@ export const CharacterRosterPanel: React.FC<Props> = React.memo(({
                     <Skull className="w-3.5 h-3.5" />
                     Выбыл
                   </span>
+                ) : isQuestMode(mode) ? (
+                  <span className="inline-flex items-center gap-1 text-slate-600">
+                    {p.isHost ? 'Ведущий' : 'В отряде'}
+                  </span>
                 ) : isDrawer ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700">
                     <Pencil className="w-3.5 h-3.5" />
@@ -107,7 +117,9 @@ export const CharacterRosterPanel: React.FC<Props> = React.memo(({
       </div>
 
       <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 text-center">
-        Баллы скрыты — победитель откроется на пьедестале!
+        {isCoop
+          ? 'Командный режим — без баллов, игра на общий успех!'
+          : 'Баллы скрыты — победитель откроется на пьедестале!'}
       </div>
     </div>
   );
