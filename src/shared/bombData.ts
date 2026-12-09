@@ -54,17 +54,17 @@ export const BOMB_H_HALVES = [
 ] as const;
 
 export const BOMB_TOP_COLUMNS = [
-  { index: 0 as const, yLabel: 'Y: A–M', snLabel: 'Чёт. S/N', snEven: true, yHalf: 0 as const },
-  { index: 1 as const, yLabel: 'Y: N–Z', snLabel: 'Чёт. S/N', snEven: true, yHalf: 1 as const },
-  { index: 2 as const, yLabel: 'Y: A–M', snLabel: 'Неч. S/N', snEven: false, yHalf: 0 as const },
-  { index: 3 as const, yLabel: 'Y: N–Z', snLabel: 'Неч. S/N', snEven: false, yHalf: 1 as const },
+  { index: 0 as const, yLabel: 'A–M', snLabel: 'Чётный серийный номер', snEven: true, yHalf: 0 as const },
+  { index: 1 as const, yLabel: 'N–Z', snLabel: 'Чётный серийный номер', snEven: true, yHalf: 1 as const },
+  { index: 2 as const, yLabel: 'A–M', snLabel: 'Нечётный серийный номер', snEven: false, yHalf: 0 as const },
+  { index: 3 as const, yLabel: 'N–Z', snLabel: 'Нечётный серийный номер', snEven: false, yHalf: 1 as const },
 ] as const;
 
 export const BOMB_RIGHT_SUBROWS = [
-  { index: 0 as const, hLabel: 'H: A–M', batLabel: '1–2 бат.', highBat: false, hHalf: 0 as const },
-  { index: 1 as const, hLabel: 'H: N–Z', batLabel: '1–2 бат.', highBat: false, hHalf: 1 as const },
-  { index: 2 as const, hLabel: 'H: A–M', batLabel: '3–4 бат.', highBat: true, hHalf: 0 as const },
-  { index: 3 as const, hLabel: 'H: N–Z', batLabel: '3–4 бат.', highBat: true, hHalf: 1 as const },
+  { index: 0 as const, hLabel: 'Буквы A–M', batLabel: '1–2 батарейки', highBat: false, hHalf: 0 as const },
+  { index: 1 as const, hLabel: 'Буквы N–Z', batLabel: '1–2 батарейки', highBat: false, hHalf: 1 as const },
+  { index: 2 as const, hLabel: 'Буквы A–M', batLabel: '3–4 батарейки', highBat: true, hHalf: 0 as const },
+  { index: 3 as const, hLabel: 'Буквы N–Z', batLabel: '3–4 батарейки', highBat: true, hHalf: 1 as const },
 ] as const;
 
 export const BOMB_INDICATOR_RULES: Array<{

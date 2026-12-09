@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bomb,
   ShieldAlert,
@@ -26,6 +26,7 @@ import {
   Calculator,
   HelpCircle,
   MessageSquarePlus,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   BombCasingInfo,
@@ -37,6 +38,7 @@ import {
   BombModulePublic,
   BombModuleType,
   BombRole,
+  ChatGuessMessage,
   PlayerPublicState,
   RoomPublicState,
 } from '../../shared/types';
@@ -123,6 +125,14 @@ const INDICATOR_LAMP_STYLES: Record<
   },
 };
 
+/** 4-row Latin Alphabet Reference matching the exact 4 Left-Axis X-groups AND Top/Right A–M / N–Z halves */
+const LATIN_ALPHABET_ROWS = [
+  { group: 'A–F', half: 'Первая половина (A–M)', letters: ['A', 'B', 'C', 'D', 'E', 'F'], isFirstHalf: true },
+  { group: 'G–M', half: 'Первая половина (A–M)', letters: ['G', 'H', 'I', 'J', 'K', 'L', 'M'], isFirstHalf: true },
+  { group: 'N–S', half: 'Вторая половина (N–Z)', letters: ['N', 'O', 'P', 'Q', 'R', 'S'], isFirstHalf: false },
+  { group: 'T–Z', half: 'Вторая половина (N–Z)', letters: ['T', 'U', 'V', 'W', 'X', 'Y', 'Z'], isFirstHalf: false },
+] as const;
+
 function formatClock(ms: number): string {
   const clamped = Math.max(0, Math.ceil(ms / 1000));
   const mins = Math.floor(clamped / 60);
@@ -186,10 +196,209 @@ const BombCountdownDisplay: React.FC<{
 });
 
 /**
- * Authentic KTANE Printed Field Manual Binder with the 4×4×4 Amino-Acid / Genetic-Codon Decoding Matrix!
- * - Left Axis: 1st letter X ('A–F', 'G–M', 'N–S', 'T–Z')
- * - Top Axis: 2nd letter Y × S/N last-digit parity
- * - Right Axis (repeated per X-group): trailing letter H × Batteries ('1–2 бат.' vs '3–4 бат.')
+ * Isolated Radio Chat component so typing into the input NEVER re-renders the bomb, 64-cell matrix, or task list.
+ */
+const SquadRadioChat: React.FC<{
+  messages: ChatGuessMessage[];
+  myRole: BombRole;
+  compactHeight?: boolean;
+  onSendChat: (text: string) => void;
+}> = React.memo(({ messages, myRole, compactHeight, onSendChat }) => {
+  const [chatText, setChatText] = useState('');
+
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatText.trim()) return;
+    onSendChat(chatText.trim());
+    setChatText('');
+  };
+
+  return (
+    <div className="rounded-xl bg-[#131924] border border-slate-700 overflow-hidden shadow-lg">
+      <div className="px-3.5 py-2 border-b border-slate-800 bg-[#0D121B] flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs font-mono font-bold text-slate-200">
+          <Radio className="w-3.5 h-3.5 text-emerald-400" />
+          <span>РАЦИЯ ОТРЯДА</span>
+        </div>
+        <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+          {messages.length} сообщ.
+        </span>
+      </div>
+
+      <div
+        className={`px-3 py-2.5 overflow-y-auto space-y-2 ${
+          compactHeight ? 'max-h-40 min-h-[100px]' : 'max-h-56 min-h-[130px]'
+        }`}
+      >
+        {messages.length === 0 ? (
+          <p className="text-xs text-slate-400 italic leading-relaxed">
+            {myRole === 'sapper'
+              ? 'Назовите серийный номер, число батареек, цвет лампы и шифр выбранного отсека!'
+              : myRole === 'instructor'
+                ? 'Узнайте у Сапёра данные корпуса и шифр, а у Математиков — ответ задачи!'
+                : 'Решайте задачи и нажимайте «Написать ответ» — число сразу попадёт Инструктору!'}
+          </p>
+        ) : (
+          messages.map((msg) => (
+            <div key={msg.id} className="text-xs leading-snug">
+              <span className="font-bold text-amber-300">{msg.playerName}: </span>
+              <span className="text-slate-100 break-words">{msg.text}</span>
+            </div>
+          ))
+        )}
+      </div>
+
+      <form
+        onSubmit={handleSend}
+        className="p-2 border-t border-slate-800 bg-[#0D121B] flex items-center gap-2"
+      >
+        <input
+          type="text"
+          value={chatText}
+          onChange={(e) => setChatText(e.target.value)}
+          maxLength={140}
+          placeholder={
+            myRole === 'sapper'
+              ? 'Напр.: серийный чётный, 3 батарейки, красный, шифр BK-418-W'
+              : myRole === 'instructor'
+                ? 'Напр.: В отсеке BK-418-W перережь зелёный провод!'
+                : 'Сообщение команде...'
+          }
+          className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+        />
+        <button
+          type="submit"
+          disabled={!chatText.trim()}
+          className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-extrabold text-xs flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
+        >
+          <Send className="w-3.5 h-3.5" />
+        </button>
+      </form>
+    </div>
+  );
+});
+
+/**
+ * Isolated Math Task Card so typing an answer in one task NEVER re-renders sibling tasks or the Manual.
+ */
+const MathTaskCard: React.FC<{
+  mod: BombModulePublic;
+  index: number;
+  savedNote?: BombMathNote;
+  isPlaying: boolean;
+  onSubmitMathNote: (moduleId: string, answer: string) => void;
+}> = React.memo(({ mod, index, savedNote, isPlaying, onSubmitMathNote }) => {
+  const [isInputOpen, setIsInputOpen] = useState(false);
+  const [draftVal, setDraftVal] = useState('');
+
+  const handleOpen = () => {
+    soundEngine.playTick();
+    setDraftVal(savedNote?.answer ?? '');
+    setIsInputOpen(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = draftVal.trim();
+    if (!cleaned) return;
+    soundEngine.playTick();
+    onSubmitMathNote(mod.id, cleaned);
+    setIsInputOpen(false);
+  };
+
+  return (
+    <div
+      className={`rounded-xl border-2 p-3 transition-colors flex flex-col justify-between gap-2.5 ${
+        mod.defused
+          ? 'bg-emerald-50 border-emerald-500/70 opacity-75'
+          : savedNote
+            ? 'bg-sky-50/70 border-sky-500/70'
+            : 'bg-white border-slate-300'
+      }`}
+    >
+      <div>
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-xs sm:text-sm font-black tracking-wider shrink-0">
+              {mod.serialTag}
+            </span>
+            <span className="text-[11px] font-mono font-bold text-slate-500">
+              Отсек #{index + 1}
+            </span>
+          </div>
+
+          {mod.defused ? (
+            <span className="text-[11px] font-mono font-black text-emerald-700 flex items-center gap-1 shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              СНЯТО
+            </span>
+          ) : savedNote ? (
+            <span className="px-2 py-0.5 rounded bg-sky-600 text-white font-mono text-[11px] font-black shrink-0 tabular-nums">
+              Ответ: {savedNote.answer}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="text-sm text-slate-950 font-medium leading-relaxed">
+          <MathText text={mod.mathPrompt} />
+        </div>
+      </div>
+
+      {!mod.defused && isPlaying && (
+        <div className="pt-2 border-t border-slate-200">
+          {isInputOpen ? (
+            <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                autoFocus
+                value={draftVal}
+                onChange={(e) => setDraftVal(e.target.value)}
+                maxLength={24}
+                placeholder="Введите число..."
+                className="flex-1 min-w-0 rounded-lg bg-white border-2 border-sky-500 px-2.5 py-1.5 font-mono text-xs sm:text-sm font-bold text-slate-950 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!draftVal.trim()}
+                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shrink-0"
+              >
+                Отправить
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsInputOpen(false)}
+                className="px-2 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 truncate">
+                {savedNote ? `Отправил(а): ${savedNote.authorName}` : 'Ответ ещё не записан'}
+              </span>
+              <button
+                type="button"
+                onClick={handleOpen}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-sky-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-300" />
+                <span>{savedNote ? 'Изменить ответ' : 'Написать ответ'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+/**
+ * Authentic KTANE Printed Field Manual Binder:
+ * - Clear top guide: 1) Serial Number, Indicator Color, Batteries  2) Cipher XY-AAA-H explanation
+ * - 4-row Latin Alphabet helper matching X groups (A–F, G–M, N–S, T–Z) & A–M / N–Z halves
+ * - Full unabbreviated 4×4×4 3-Axis Codon Matrix (Table 1) + Colored Indicator Correction (Table 2)
+ * - Fast "Вернуться к таблице шифров" button both in the sticky paragraph bar and on focused paragraphs!
  */
 const KtaneManualBinder: React.FC<{
   codonTable: BombCodonGroup[] | null;
@@ -200,13 +409,27 @@ const KtaneManualBinder: React.FC<{
   compact?: boolean;
 }> = React.memo(({ codonTable, manual, noteSnParity, noteBatGroup, notedIndicator, compact }) => {
   const [binderTab, setBinderTab] = useState<'tables' | 'paragraphs'>('tables');
-  const [showGuideExample, setShowGuideExample] = useState(true);
+  const [showGuideIntro, setShowGuideIntro] = useState(true);
   const [focusedParagraph, setFocusedParagraph] = useState<string | null>(null);
   const [paragraphQuery, setParagraphQuery] = useState('');
   const [checkedParagraphs, setCheckedParagraphs] = useState<Record<string, boolean>>({});
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const tablesScrollRef = useRef<HTMLDivElement | null>(null);
+  const paragraphsScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const openParagraph = (code: string) => {
+  const returnToTable = useCallback(() => {
+    soundEngine.playTick();
+    setBinderTab('tables');
+    requestAnimationFrame(() => {
+      if (tablesScrollRef.current) {
+        const tableEl = document.getElementById('ktane-codon-table');
+        if (tableEl) {
+          tableEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+        }
+      }
+    });
+  }, []);
+
+  const openParagraph = useCallback((code: string) => {
     soundEngine.playTick();
     setFocusedParagraph(code);
     setParagraphQuery('');
@@ -214,15 +437,15 @@ const KtaneManualBinder: React.FC<{
     requestAnimationFrame(() => {
       const target = document.getElementById(`ktane-para-${code.replace(/\s+/g, '')}`);
       if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.scrollIntoView({ behavior: 'auto', block: 'center' });
       }
     });
-  };
+  }, []);
 
-  const toggleChecked = (code: string) => {
+  const toggleChecked = useCallback((code: string) => {
     soundEngine.playTick();
     setCheckedParagraphs((prev) => ({ ...prev, [code]: !prev[code] }));
-  };
+  }, []);
 
   const filteredManual = useMemo(() => {
     if (!manual) return [];
@@ -251,12 +474,12 @@ const KtaneManualBinder: React.FC<{
       {/* Left Binder Spine & Punch Holes */}
       <div
         aria-hidden="true"
-        className="w-6 sm:w-8 shrink-0 bg-[#E7DEC8] border-r border-stone-400 flex flex-col items-center justify-around py-6 select-none"
+        className="w-6 sm:w-7 shrink-0 bg-[#E7DEC8] border-r border-stone-400 flex flex-col items-center justify-around py-6 select-none"
       >
         {[0, 1, 2, 3, 4, 5].map((hole) => (
           <div
             key={hole}
-            className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-stone-800/85 border border-stone-500 shadow-inner"
+            className="w-3 h-3 rounded-full bg-stone-800/85 border border-stone-500 shadow-inner"
           />
         ))}
       </div>
@@ -266,15 +489,15 @@ const KtaneManualBinder: React.FC<{
         {/* Manual Cover Strip */}
         <div className="px-4 sm:px-5 py-3 border-b-2 border-stone-800 bg-[#EFE7D2] flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-mono text-[10px] sm:text-[11px] font-black tracking-[0.16em] text-red-800 uppercase">
-              ДЛЯ СЛУЖЕБНОГО ПОЛЬЗОВАНИЯ · 3-ОСЕВАЯ МАТРИЦА 4.0
+            <div className="text-[11px] font-bold text-red-800">
+              Руководство инструктора · 3-осевая матрица шифров
             </div>
-            <h2 className="text-sm sm:text-lg font-black tracking-tight text-stone-950 leading-tight">
-              РУКОВОДСТВО ПО ОБЕЗВРЕЖИВАНИЮ БОМБЫ
+            <h2 className="text-base sm:text-lg font-black tracking-tight text-stone-950 leading-tight">
+              ИНСТРУКЦИЯ ПО ОБЕЗВРЕЖИВАНИЮ БОМБЫ
             </h2>
           </div>
-          <div className="font-mono text-[11px] font-bold text-stone-700 border border-stone-700 px-2 py-0.5 bg-[#F6F1E3]">
-            ПАРАГРАФОВ: {manual?.length ?? 0}
+          <div className="font-mono text-xs font-bold text-stone-700">
+            Параграфов: {manual?.length ?? 0}
           </div>
         </div>
 
@@ -286,14 +509,14 @@ const KtaneManualBinder: React.FC<{
               soundEngine.playTick();
               setBinderTab('tables');
             }}
-            className={`flex-1 px-3 py-2.5 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer border-r border-stone-700 ${
+            className={`flex-1 px-3 py-2.5 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer border-r border-stone-700 whitespace-nowrap ${
               binderTab === 'tables'
                 ? 'bg-[#F6F1E3] text-stone-950'
                 : 'bg-[#DFD5BC] text-stone-700 hover:bg-[#EAE1CA]'
             }`}
           >
             <Table2 className="w-4 h-4 shrink-0" />
-            <span>1. 3-осевая таблица и поправки</span>
+            <span>1. Таблица шифров и поправки</span>
           </button>
           <button
             type="button"
@@ -301,7 +524,7 @@ const KtaneManualBinder: React.FC<{
               soundEngine.playTick();
               setBinderTab('paragraphs');
             }}
-            className={`flex-1 px-3 py-2.5 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+            className={`flex-1 px-3 py-2.5 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
               binderTab === 'paragraphs'
                 ? 'bg-[#F6F1E3] text-stone-950'
                 : 'bg-[#DFD5BC] text-stone-700 hover:bg-[#EAE1CA]'
@@ -312,111 +535,168 @@ const KtaneManualBinder: React.FC<{
           </button>
         </div>
 
-        {/* Tab 1: 3-Axis Codon Matrix (Table 1) + Colored Indicator Offset (Table 2) */}
+        {/* Tab 1: Clear Intro -> 4-Row Latin Alphabet -> Unabbreviated 3-Axis Codon Matrix -> Indicator Table */}
         {binderTab === 'tables' ? (
           <div
+            ref={tablesScrollRef}
             className={`p-3.5 sm:p-5 space-y-4 overflow-y-auto ${
-              compact ? 'max-h-[650px]' : 'max-h-[760px]'
+              compact ? 'max-h-[680px]' : 'max-h-[780px]'
             }`}
           >
-            {/* Illustrated Worked Decoding Example for XY-AAA-H */}
+            {/* CLEAR BEGINNING OF MANUAL: 1. Serial Number, Indicator, Batteries -> 2. Cipher Explanation */}
             <div className="border-2 border-stone-800 bg-[#FBF8F0] overflow-hidden">
-              <div className="px-3 py-2 bg-[#EAE1CA] border-b border-stone-700 flex items-center justify-between gap-2">
-                <div className="font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-red-900">
-                  ПАМЯТКА: КАК РАСШИФРОВАТЬ КОД XY-AAA-H ПО 3 ОСЯМ
+              <div className="px-3.5 py-2 bg-[#EAE1CA] border-b border-stone-700 flex items-center justify-between gap-2">
+                <div className="text-xs font-black text-red-900">
+                  С чего начать: 3 параметра корпуса и разбор шифра
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playTick();
-                    setShowGuideExample((v) => !v);
+                    setShowGuideIntro((v) => !v);
                   }}
-                  className="font-mono text-[10px] font-black text-stone-800 underline hover:text-red-800 cursor-pointer shrink-0"
+                  className="text-xs font-bold text-stone-800 underline hover:text-red-800 cursor-pointer shrink-0"
                 >
-                  {showGuideExample ? 'Свернуть пример' : 'Показать пример'}
+                  {showGuideIntro ? 'Свернуть памятку' : 'Показать памятку'}
                 </button>
               </div>
 
-              {showGuideExample && (
-                <div className="p-3 space-y-2.5 text-xs leading-snug">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {/* Casing S/N */}
-                    <div className="border border-stone-700 bg-[#E2E8F0] p-2">
-                      <div className="font-mono text-[9px] font-black text-stone-600 uppercase">
-                        Корпус: СЕРИЙНЫЙ № (S/N)
-                      </div>
-                      <div className="mt-1 font-mono text-sm font-black tracking-wider text-stone-950">
-                        7K4-B8
-                        <span className="px-1 py-0.5 ml-0.5 bg-red-800 text-white">2</span>
-                      </div>
-                      <div className="mt-1 text-[11px] text-stone-800">
-                        Последняя цифра <strong>2</strong> →{' '}
-                        <span className="font-mono font-bold">Чёт. S/N</span> (верхняя ось)
-                      </div>
+              {showGuideIntro && (
+                <div className="p-3.5 space-y-3.5 text-xs leading-snug">
+                  {/* Part 1: Serial Number, Indicator, Batteries */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-black text-stone-900">
+                      1. Сначала спросите у Сапёра три параметра на корпусе бомбы:
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {/* 1. Serial Number */}
+                      <div className="border border-stone-700 bg-[#E8EEF5] p-2.5 space-y-1">
+                        <div className="text-[11px] font-black text-stone-900">
+                          ① Серийный номер
+                        </div>
+                        <div className="font-mono text-sm font-black tracking-wider text-stone-950">
+                          7K4-B8
+                          <span className="px-1 py-0.5 ml-0.5 bg-red-800 text-white">2</span>
+                        </div>
+                        <p className="text-[11px] text-stone-800">
+                          Смотрим только на <strong>последнюю цифру</strong>: чётная (0, 2, 4, 6, 8)
+                          или нечётная (1, 3, 5, 7, 9). Она задаёт половину столбцов сверху.
+                        </p>
+                      </div>
 
-                    {/* Batteries + Color Lamp */}
-                    <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
-                      <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
-                        Корпус: Батарейки + Лампа
+                      {/* 2. Indicator Color */}
+                      <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2.5 space-y-1">
+                        <div className="text-[11px] font-black text-amber-300">
+                          ② Цвет индикатора
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-xs font-black">
+                          <span className="w-3 h-3 rounded-full bg-red-500 border border-red-200 inline-block shrink-0" />
+                          <span>КРАСНЫЙ (FRK)</span>
+                        </div>
+                        <p className="text-[11px] text-stone-300">
+                          Цвет горящей лампы даёт <strong>поправку к ответу</strong> задачи (Таблица 2 внизу): Зелёный +0, Синий +1, Красный −1, Жёлтый +2.
+                        </p>
                       </div>
-                      <div className="mt-1 flex items-center justify-between gap-1 font-mono text-xs font-black">
-                        <span className="text-amber-300">3 бат. (3–4)</span>
-                        <span className="inline-flex items-center gap-1 text-red-300">
-                          <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />
-                          КРАСНЫЙ (FRK)
-                        </span>
-                      </div>
-                      <div className="mt-1 text-[11px] text-stone-300">
-                        Батарейки → <strong>правая ось</strong>; цвет → <strong>Табл. 2</strong>
-                      </div>
-                    </div>
 
-                    {/* Dissected Cipher XY-AAA-H */}
-                    <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
-                      <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
-                        Разбор шифра XY-AAA-H
-                      </div>
-                      <div className="mt-1 font-mono text-sm font-black tracking-wider flex items-center gap-0.5">
-                        <span className="px-1 bg-red-600 text-white" title="1-я буква X (Слева)">
-                          B
-                        </span>
-                        <span className="px-1 bg-sky-500 text-slate-950" title="2-я буква Y (Сверху)">
-                          K
-                        </span>
-                        <span className="text-stone-400">-418-</span>
-                        <span className="px-1 bg-amber-400 text-slate-950" title="Последняя буква H (Справа)">
-                          W
-                        </span>
-                      </div>
-                      <div className="mt-1 text-[11px] text-stone-300">
-                        <strong className="text-red-300">X</strong> слева ·{' '}
-                        <strong className="text-sky-300">Y</strong> сверху ·{' '}
-                        <strong className="text-amber-300">H</strong> справа
+                      {/* 3. Batteries */}
+                      <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2.5 space-y-1">
+                        <div className="text-[11px] font-black text-amber-300">
+                          ③ Батарейки
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
+                            AA
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
+                            AA
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
+                            AA
+                          </span>
+                          <span className="font-mono text-xs font-black text-amber-300 ml-1">
+                            3 шт.
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-300">
+                          Важна группа: <strong>1–2 батарейки</strong> или <strong>3–4 батарейки</strong>. Она задаёт нужную строку справа.
+                        </p>
                       </div>
                     </div>
                   </div>
 
-                  <div className="bg-white border border-stone-400 p-2 text-[11px] text-stone-900 leading-relaxed">
-                    <strong>Пример (шифр BK-418-W, Чёт. S/N, 3 бат., КРАСНЫЙ FRK, ответ 7):</strong>{' '}
-                    слева берём блок <span className="font-mono font-black text-red-800">X: A–F</span> (буква B),
-                    сверху — столбец <span className="font-mono font-black text-sky-900">Y: A–M · Чёт. S/N</span> (буква K),
-                    справа внутри блока — строку <span className="font-mono font-black text-amber-900">H: N–Z · 3–4 бат.</span> (буква W) ⇒
-                    на пересечении находим параграф <strong>§</strong>, затем по <strong>КРАСНОМУ FRK (−1)</strong> считаем{' '}
-                    <span className="font-mono font-black">7 − 1 = 6</span> и диктуем Сапёру действие для ключа <strong>6</strong>!
+                  {/* Part 2: Cipher XY-AAA-H Explanation */}
+                  <div className="border-t border-dashed border-stone-400 pt-3 space-y-2">
+                    <div className="text-xs font-black text-stone-900">
+                      2. Затем возьмите шифр отсека вида <span className="font-mono">XY-AAA-H</span> (пример: <span className="font-mono text-red-900">BK-418-W</span>):
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 bg-white border border-stone-400 p-2.5">
+                      <div className="font-mono text-base font-black tracking-wider flex items-center gap-1 shrink-0">
+                        <span className="px-1.5 py-0.5 bg-red-700 text-white">B</span>
+                        <span className="px-1.5 py-0.5 bg-sky-700 text-white">K</span>
+                        <span className="text-stone-400">-418-</span>
+                        <span className="px-1.5 py-0.5 bg-amber-600 text-white">W</span>
+                      </div>
+
+                      <div className="text-[11px] text-stone-900 leading-relaxed flex-1 min-w-[220px]">
+                        <span className="font-bold text-red-800">1-я буква (B)</span> — блок <strong>слева</strong> (A–F) ·{' '}
+                        <span className="font-bold text-sky-800">2-я буква (K)</span> + серийный номер — столбец <strong>сверху</strong> ·{' '}
+                        <span className="font-bold text-amber-800">Последняя буква (W)</span> + батарейки — строка <strong>справа</strong>.
+                        Цифры <span className="font-mono font-bold">418</span> нужны только чтобы Математики нашли нужную задачу.
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Table 1: 4×4×4 Amino-Acid / Genetic-Codon Decoding Matrix */}
-            <div className="space-y-1.5">
+            {/* 4-ROW LATIN ALPHABET REFERENCE (A-F / G-M / N-S / T-Z) */}
+            <div className="border-2 border-stone-800 bg-[#FBF8F0] overflow-hidden">
+              <div className="px-3.5 py-1.5 bg-[#EAE1CA] border-b border-stone-700 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-black text-stone-950">
+                  Латинский алфавит по 4 строкам (подсказка для таблицы)
+                </span>
+                <span className="text-[11px] font-semibold text-stone-700">
+                  Первые 2 строки = A–M · Нижние 2 строки = N–Z
+                </span>
+              </div>
+              <div className="divide-y divide-stone-300">
+                {LATIN_ALPHABET_ROWS.map((row) => (
+                  <div
+                    key={row.group}
+                    className={`px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 ${
+                      row.isFirstHalf ? 'bg-[#FFFDF7]' : 'bg-[#F3EDE0]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs font-black text-red-900 w-10 shrink-0">
+                        {row.group}
+                      </span>
+                      <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-xs sm:text-sm font-black text-stone-950 tracking-widest">
+                        {row.letters.map((ch) => (
+                          <span
+                            key={ch}
+                            className="w-6 h-6 bg-white border border-stone-400 flex items-center justify-center"
+                          >
+                            {ch}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-stone-600">{row.half}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Table 1: UNABBREVIATED 4×4×4 3-Axis Codon Matrix */}
+            <div id="ktane-codon-table" className="space-y-1.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-mono text-xs sm:text-sm font-black uppercase tracking-wide text-stone-950">
-                  ТАБЛИЦА 1. 3-ОСЕВАЯ МАТРИЦА ШИФРОВ (XY-AAA-H)
+                <h3 className="text-xs sm:text-sm font-black text-stone-950">
+                  Таблица 1. Определение параграфа по 3 осям (шифр XY-AAA-H)
                 </h3>
-                <span className="text-[11px] font-medium text-stone-600">
-                  Нажмите на ячейку §, чтобы сразу открыть параграф
+                <span className="text-[11px] font-semibold text-stone-600">
+                  Нажмите на ячейку §, чтобы сразу перейти к параграфу
                 </span>
               </div>
 
@@ -426,23 +706,37 @@ const KtaneManualBinder: React.FC<{
                     <tr className="bg-stone-900 text-[#F6F1E3]">
                       <th
                         rowSpan={2}
-                        className="px-2 py-2 font-mono text-[10px] sm:text-xs font-black border-r-2 border-stone-600 w-16 sm:w-20 leading-tight"
+                        className="px-2 py-2 text-[11px] font-black border-r-2 border-stone-600 w-20 leading-tight"
                       >
                         1-я буква
-                        <div className="text-red-300 text-xs sm:text-sm">X</div>
+                        <div className="font-mono text-red-300 text-xs mt-0.5">(X)</div>
                       </th>
                       <th
-                        colSpan={4}
-                        className="px-2 py-1 font-mono text-[10px] font-black tracking-wider uppercase border-b border-stone-700 bg-stone-800 text-sky-200"
+                        colSpan={2}
+                        className={`px-2 py-1.5 text-[11px] font-black border-b border-r border-stone-700 leading-tight ${
+                          noteSnParity === 'even'
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-stone-800 text-sky-200'
+                        }`}
                       >
-                        2-я буква Y + последняя цифра серийного номера (S/N)
+                        Чётный серийный номер
+                      </th>
+                      <th
+                        colSpan={2}
+                        className={`px-2 py-1.5 text-[11px] font-black border-b border-stone-700 leading-tight ${
+                          noteSnParity === 'odd'
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-stone-800 text-sky-200'
+                        }`}
+                      >
+                        Нечётный серийный номер
                       </th>
                       <th
                         rowSpan={2}
-                        className="px-2 py-2 font-mono text-[10px] sm:text-xs font-black border-l-2 border-stone-600 w-28 sm:w-32 leading-tight"
+                        className="px-2.5 py-2 text-[11px] font-black border-l-2 border-stone-600 leading-tight min-w-[170px]"
                       >
-                        Посл. буква
-                        <div className="text-amber-300 text-xs sm:text-sm">H + Бат.</div>
+                        Последняя буква (H)
+                        <div className="text-amber-300 font-bold mt-0.5">и число батареек</div>
                       </th>
                     </tr>
                     <tr className="bg-stone-900 text-[#F6F1E3]">
@@ -451,18 +745,11 @@ const KtaneManualBinder: React.FC<{
                         return (
                           <th
                             key={col.index}
-                            className={`px-1.5 py-1.5 font-mono text-[10px] sm:text-[11px] font-extrabold border-r last:border-r-0 border-stone-700 leading-tight ${
-                              colActive ? 'bg-amber-400 text-stone-950' : ''
+                            className={`px-1.5 py-1.5 text-[11px] font-extrabold border-r last:border-r-0 border-stone-700 leading-tight whitespace-nowrap ${
+                              colActive ? 'bg-amber-300 text-stone-950' : ''
                             }`}
                           >
-                            <div>{col.yLabel}</div>
-                            <div
-                              className={`text-[9px] sm:text-[10px] ${
-                                colActive ? 'text-stone-900' : 'text-stone-300'
-                              }`}
-                            >
-                              {col.snLabel}
-                            </div>
+                            2-я буква {col.yLabel}
                           </th>
                         );
                       })}
@@ -483,14 +770,14 @@ const KtaneManualBinder: React.FC<{
                               isGroupDivider ? 'border-t-2 border-stone-900' : 'border-t border-stone-300'
                             } ${subIdx % 2 === 0 ? 'bg-[#FCF9F2]' : 'bg-[#F3EDE0]'}`}
                           >
-                            {/* Left Axis: X-Band spanning 4 sub-rows (Amino Acid Table style!) */}
+                            {/* Left Axis: 1st letter X spanning 4 sub-rows */}
                             {isFirstInGroup && (
                               <td
                                 rowSpan={4}
                                 className="px-2 py-2 font-mono text-sm sm:text-base font-black text-stone-950 bg-[#EAE1CA] border-r-2 border-stone-800 align-middle"
                               >
-                                <div className="text-[9px] text-red-900 font-bold uppercase mb-0.5">
-                                  X
+                                <div className="text-[10px] font-sans text-red-900 font-bold mb-0.5">
+                                  Буква X
                                 </div>
                                 <div>{group.xBandLabel}</div>
                               </td>
@@ -520,7 +807,7 @@ const KtaneManualBinder: React.FC<{
                                   <button
                                     type="button"
                                     onClick={() => openParagraph(paraCode)}
-                                    className={`w-full h-full px-1.5 py-1.5 font-mono text-xs font-black transition-colors cursor-pointer hover:bg-stone-900 hover:text-amber-300 ${
+                                    className={`w-full h-full px-1.5 py-1.5 font-mono text-xs font-black tabular-nums transition-colors cursor-pointer hover:bg-stone-900 hover:text-amber-300 ${
                                       isFocused
                                         ? 'bg-red-800 text-white'
                                         : isDone
@@ -534,20 +821,17 @@ const KtaneManualBinder: React.FC<{
                               );
                             })}
 
-                            {/* Right Axis: H + Batteries (repeated in every X-group!) */}
+                            {/* Right Axis: Unabbreviated H + Batteries */}
                             <td
-                              className={`px-2 py-1 font-mono text-[10px] sm:text-[11px] font-black text-left border-l-2 border-stone-800 whitespace-nowrap ${
+                              className={`px-2.5 py-1.5 text-[11px] font-bold text-left border-l-2 border-stone-800 whitespace-nowrap ${
                                 rowHi
-                                  ? 'bg-amber-400 text-stone-950'
+                                  ? 'bg-amber-400 text-stone-950 font-black'
                                   : 'bg-[#EAE1CA] text-stone-900'
                               }`}
                             >
-                              <span>{subMeta.hLabel}</span>
-                              <span
-                                className={`ml-1 font-bold ${
-                                  rowHi ? 'text-stone-900' : 'text-stone-600'
-                                }`}
-                              >
+                              <span className="font-mono font-black">{subMeta.hLabel}</span>
+                              <span className={rowHi ? 'text-stone-900' : 'text-stone-700'}>
+                                {' '}
                                 · {subMeta.batLabel}
                               </span>
                             </td>
@@ -562,17 +846,17 @@ const KtaneManualBinder: React.FC<{
 
             {/* Table 2: Colored Indicator Lamp Offset Correction */}
             <div className="space-y-1.5">
-              <h3 className="font-mono text-xs sm:text-sm font-black uppercase tracking-wide text-stone-950">
-                ТАБЛИЦА 2. ПОПРАВКА ОТВЕТА ПО ЦВЕТУ ИНДИКАТОРА
+              <h3 className="text-xs sm:text-sm font-black text-stone-950">
+                Таблица 2. Поправка к ответу задачи по цвету индикатора
               </h3>
               <div className="border-2 border-stone-900 bg-white overflow-hidden">
                 <table className="w-full border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-stone-900 text-[#F6F1E3] font-mono text-[11px]">
-                      <th className="px-3 py-2 text-left border-r border-stone-700 w-44">
-                        ЦВЕТ / ИНДИКАТОР
+                    <tr className="bg-stone-900 text-[#F6F1E3] text-xs">
+                      <th className="px-3 py-2 text-left border-r border-stone-700 w-48">
+                        Цвет индикатора
                       </th>
-                      <th className="px-3 py-2 text-left">ПРАВИЛО ПЕРЕСЧЁТА ОТВЕТА ЗАДАЧИ</th>
+                      <th className="px-3 py-2 text-left">Правило пересчёта ответа задачи</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -611,10 +895,28 @@ const KtaneManualBinder: React.FC<{
             </div>
           </div>
         ) : (
-          /* Tab 2: Full 20-Paragraph Printed Manual */
+          /* Tab 2: Full 20-Paragraph Printed Manual with Quick Return-to-Table Button */
           <div className="flex flex-col flex-1 min-h-0">
-            {/* Search & Quick Numeric Paragraph Index */}
-            <div className="px-4 py-3 border-b border-stone-400 bg-[#EFE7D2] space-y-2.5">
+            {/* Sticky Quick Return Bar + Search & Numeric Paragraph Index */}
+            <div className="px-4 py-3 border-b-2 border-stone-700 bg-[#EFE7D2] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={returnToTable}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-900 hover:bg-red-800 text-amber-300 hover:text-white text-xs sm:text-sm font-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Вернуться к таблице шифров</span>
+                </button>
+
+                {focusedParagraph && (
+                  <div className="text-xs font-bold text-stone-800">
+                    Выбран параграф:{' '}
+                    <span className="font-mono font-black text-red-900">{focusedParagraph}</span>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-stone-600 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -663,7 +965,7 @@ const KtaneManualBinder: React.FC<{
 
             {/* Printed Paragraphs List */}
             <div
-              ref={scrollContainerRef}
+              ref={paragraphsScrollRef}
               className={`p-4 space-y-3.5 overflow-y-auto ${
                 compact ? 'max-h-[520px]' : 'max-h-[620px]'
               }`}
@@ -688,7 +990,7 @@ const KtaneManualBinder: React.FC<{
                             : 'border-stone-800 bg-[#FCF9F2]'
                       }`}
                     >
-                      <div className="px-3.5 py-2 border-b-2 border-stone-800 bg-[#EAE1CA] flex items-center justify-between gap-2">
+                      <div className="px-3.5 py-2 border-b-2 border-stone-800 bg-[#EAE1CA] flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="font-mono text-sm sm:text-base font-black text-red-900 shrink-0">
                             {sec.paragraphCode}
@@ -697,27 +999,39 @@ const KtaneManualBinder: React.FC<{
                             {sec.title}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => toggleChecked(sec.paragraphCode)}
-                          className={`px-2 py-0.5 border font-mono text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
-                            isDone
-                              ? 'bg-emerald-700 text-white border-emerald-900'
-                              : 'bg-white text-stone-700 border-stone-600 hover:bg-stone-800 hover:text-white'
-                          }`}
-                        >
-                          <Check className="w-3 h-3" />
-                          <span>{isDone ? 'Готово' : 'Отметить'}</span>
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isFocused && (
+                            <button
+                              type="button"
+                              onClick={returnToTable}
+                              className="px-2 py-0.5 border border-stone-800 bg-stone-900 text-amber-300 hover:bg-red-800 hover:text-white font-mono text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <ArrowLeft className="w-3 h-3" />
+                              <span>К таблице</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleChecked(sec.paragraphCode)}
+                            className={`px-2 py-0.5 border font-mono text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                              isDone
+                                ? 'bg-emerald-700 text-white border-emerald-900'
+                                : 'bg-white text-stone-700 border-stone-600 hover:bg-stone-800 hover:text-white'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>{isDone ? 'Готово' : 'Отметить'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       <table className="w-full border-collapse text-xs sm:text-sm">
                         <thead>
-                          <tr className="bg-stone-200/80 border-b border-stone-500 font-mono text-[10px] sm:text-[11px] text-stone-700 uppercase">
-                            <th className="px-3 py-1 text-center border-r border-stone-500 w-24">
+                          <tr className="bg-stone-200/80 border-b border-stone-500 text-[11px] font-bold text-stone-700">
+                            <th className="px-3 py-1.5 text-center border-r border-stone-500 w-24">
                               Ключ
                             </th>
-                            <th className="px-3 py-1 text-left">Инструкция сапёру</th>
+                            <th className="px-3 py-1.5 text-left">Инструкция сапёру</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -726,7 +1040,7 @@ const KtaneManualBinder: React.FC<{
                               key={`${sec.moduleId}-${rule.answerKey}`}
                               className={rIdx % 2 === 0 ? 'bg-white' : 'bg-[#F6F1E3]'}
                             >
-                              <td className="px-3 py-2 font-mono text-sm font-black text-stone-950 text-center border-t border-r border-stone-400">
+                              <td className="px-3 py-2 font-mono text-sm font-black text-stone-950 text-center border-t border-r border-stone-400 tabular-nums">
                                 {rule.answerKey}
                               </td>
                               <td className="px-3 py-2 text-stone-900 font-semibold leading-snug border-t border-stone-400">
@@ -751,18 +1065,13 @@ const KtaneManualBinder: React.FC<{
 export const BombDefusalView: React.FC<Props> = React.memo(
   ({ room, me, onSelectModule, onAction, onSubmitMathNote, onSendChat }) => {
     const bomb = room.bombState;
-    const [chatText, setChatText] = useState('');
 
     // Instructor's own manual pencil notes (strictly client-local, never auto-filled from bomb!)
     const [noteSnParity, setNoteSnParity] = useState<'even' | 'odd' | null>(null);
     const [noteBatGroup, setNoteBatGroup] = useState<'low' | 'high' | null>(null);
     const [noteIndicator, setNoteIndicator] = useState<BombIndicatorCode | null>(null);
 
-    // Mathematician's inline answer drafts & open answer inputs per task
-    const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
-    const [openAnswerModId, setOpenAnswerModId] = useState<string | null>(null);
-
-    // Animated Briefing modal state (auto-opens once per bomb round)
+    // Multi-slide illustrated Role Briefing modal state (auto-opens once per bomb round)
     const [showBriefing, setShowBriefing] = useState(false);
     const briefingShownKeyRef = useRef<string | null>(null);
 
@@ -772,12 +1081,12 @@ export const BombDefusalView: React.FC<Props> = React.memo(
     const [shakingModId, setShakingModId] = useState<string | null>(null);
     const lastActionRef = useRef<string | null>(null);
 
+    const closeBriefing = useCallback(() => setShowBriefing(false), []);
+
     useEffect(() => {
       setAttemptedByMod({});
       setDefusedActionByMod({});
       setPendingActionByMod({});
-      setAnswerDrafts({});
-      setOpenAnswerModId(null);
       setShakingModId(null);
       setNoteSnParity(null);
       setNoteBatGroup(null);
@@ -785,7 +1094,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       lastActionRef.current = null;
     }, [room.currentRound, bomb?.modules.length]);
 
-    // Auto-show animated role briefing at the start of each bomb round
+    // Auto-show step-by-step illustrated role briefing at the start of each bomb round
     useEffect(() => {
       if (!bomb?.myRole || room.status !== 'playing') return;
       const key = `${room.code}:${room.currentRound}:${bomb.myRole}`;
@@ -847,17 +1156,19 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       [bomb?.modules, bomb?.activeModuleIndex]
     );
 
+    const mathNotesList: BombMathNote[] = useMemo(
+      () => Object.values(bomb?.mathNotes || {}).sort((a, b) => b.timestamp - a.timestamp),
+      [bomb?.mathNotes]
+    );
+
     if (!bomb) return null;
 
     const myRole: BombRole = bomb.myRole || 'sapper';
     const isPlaying = room.status === 'playing';
     const canOperateHardware = isPlaying && myRole === 'sapper';
-    const defusedCount = bomb.modules.filter((m) => m.defused).length;
+    const defusedCount = defusedCountVal;
     const isExploded = bomb.outcome === 'exploded';
     const isAllDefused = bomb.outcome === 'defused';
-    const mathNotesList: BombMathNote[] = Object.values(bomb.mathNotes || {}).sort(
-      (a, b) => b.timestamp - a.timestamp
-    );
 
     const triggerHardwareAction = (modIdx: number, modId: string, actionId: string) => {
       if (!canOperateHardware) return;
@@ -869,94 +1180,13 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       onAction(modId, actionId);
     };
 
-    const handleSendChat = (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!chatText.trim()) return;
-      onSendChat(chatText.trim());
-      setChatText('');
-    };
-
-    const handleSubmitTaskAnswer = (moduleId: string, e: React.FormEvent) => {
-      e.preventDefault();
-      const val = (answerDrafts[moduleId] || '').trim();
-      if (!val) return;
-      soundEngine.playTick();
-      onSubmitMathNote(moduleId, val);
-      setOpenAnswerModId(null);
-    };
-
-    /** Reusable Squad Radio Chat Card */
-    const renderRadioChat = (compactHeight?: boolean) => (
-      <div className="rounded-xl bg-[#131924] border border-slate-700 overflow-hidden shadow-lg">
-        <div className="px-3.5 py-2 border-b border-slate-800 bg-[#0D121B] flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-mono font-bold text-slate-200">
-            <Radio className="w-3.5 h-3.5 text-emerald-400" />
-            <span>РАЦИЯ ОТРЯДА</span>
-          </div>
-          <span className="font-mono text-[10px] text-slate-400">
-            {room.messages.length} сообщ.
-          </span>
-        </div>
-
-        <div
-          className={`px-3 py-2.5 overflow-y-auto space-y-2 ${
-            compactHeight ? 'max-h-40 min-h-[100px]' : 'max-h-56 min-h-[130px]'
-          }`}
-        >
-          {room.messages.length === 0 ? (
-            <p className="text-xs text-slate-400 italic leading-relaxed">
-              {myRole === 'sapper'
-                ? 'Назовите S/N, батарейки, цвет лампы и шифр выбранного отсека!'
-                : myRole === 'instructor'
-                  ? 'Запросите у Сапёра корпус и шифр, а у Математиков — ответ задачи!'
-                  : 'Решите задачи и нажимайте «Написать ответ» — ответы попадут в рацию и на стол Инструктора!'}
-            </p>
-          ) : (
-            room.messages.map((msg) => (
-              <div key={msg.id} className="text-xs leading-snug">
-                <span className="font-bold text-amber-300">{msg.playerName}: </span>
-                <span className="text-slate-100 break-words">{msg.text}</span>
-              </div>
-            ))
-          )}
-        </div>
-
-        <form
-          onSubmit={handleSendChat}
-          className="p-2 border-t border-slate-800 bg-[#0D121B] flex items-center gap-2"
-        >
-          <input
-            type="text"
-            value={chatText}
-            onChange={(e) => setChatText(e.target.value)}
-            maxLength={140}
-            placeholder={
-              myRole === 'sapper'
-                ? 'Напр.: S/N ...2 (чёт.), 3 бат., КРАСНЫЙ FRK, шифр BK-418-W'
-                : myRole === 'instructor'
-                  ? 'Напр.: В отсеке BK-418-W режьте зелёный провод!'
-                  : 'Сообщение команде...'
-            }
-            className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-          />
-          <button
-            type="submit"
-            disabled={!chatText.trim()}
-            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-extrabold text-xs flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
-          >
-            <Send className="w-3.5 h-3.5" />
-          </button>
-        </form>
-      </div>
-    );
-
     /** Instructor's Manual Pencil Scratchpad (updates Table 1 highlights & Table 2 row) */
     const renderInstructorScratchpad = () => (
       <div className="rounded-xl bg-[#F6F1E3] text-stone-900 border-2 border-stone-800 p-3.5 space-y-2.5 shadow-lg">
         <div className="flex items-center justify-between border-b border-stone-400 pb-1.5">
-          <div className="flex items-center gap-1.5 font-mono text-xs font-black uppercase text-stone-900">
+          <div className="flex items-center gap-1.5 text-xs font-black text-stone-900">
             <Pencil className="w-3.5 h-3.5 text-red-800" />
-            <span>БЛОКНОТ ИНСТРУКТОРА</span>
+            <span>Блокнот инструктора</span>
           </div>
           {(noteSnParity !== null || noteBatGroup !== null || noteIndicator !== null) && (
             <button
@@ -966,7 +1196,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                 setNoteBatGroup(null);
                 setNoteIndicator(null);
               }}
-              className="font-mono text-[10px] font-bold text-red-800 hover:underline cursor-pointer"
+              className="text-xs font-bold text-red-800 hover:underline cursor-pointer"
             >
               Стереть
             </button>
@@ -974,13 +1204,13 @@ export const BombDefusalView: React.FC<Props> = React.memo(
         </div>
 
         <p className="text-[11px] text-stone-700 leading-snug">
-          Отметьте данные корпуса со слов Сапёра — в Таблице 1 подсветятся нужные столбцы и строки.
+          Отмечайте параметры корпуса со слов Сапёра — нужные столбцы и строки подсветятся в Таблице 1.
         </p>
 
-        {/* S/N Parity */}
+        {/* Serial Number Parity */}
         <div className="space-y-1">
-          <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
-            Последняя цифра S/N (верхняя ось)
+          <div className="text-[11px] font-bold text-stone-700">
+            Последняя цифра серийного номера
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {(
@@ -996,7 +1226,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                   soundEngine.playTick();
                   setNoteSnParity((prev) => (prev === opt.id ? null : opt.id));
                 }}
-                className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors ${
+                className={`px-2 py-1.5 border text-[11px] font-bold cursor-pointer transition-colors ${
                   noteSnParity === opt.id
                     ? 'bg-stone-900 text-amber-300 border-stone-950'
                     : 'bg-white text-stone-800 border-stone-500 hover:bg-stone-200'
@@ -1010,9 +1240,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
         {/* Battery Bracket (1-2 vs 3-4) */}
         <div className="space-y-1">
-          <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
-            Батарейки (правая ось)
-          </div>
+          <div className="text-[11px] font-bold text-stone-700">Количество батареек</div>
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
@@ -1027,7 +1255,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                   soundEngine.playTick();
                   setNoteBatGroup((prev) => (prev === opt.id ? null : opt.id));
                 }}
-                className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors ${
+                className={`px-2 py-1.5 border text-[11px] font-bold cursor-pointer transition-colors ${
                   noteBatGroup === opt.id
                     ? 'bg-stone-900 text-amber-300 border-stone-950'
                     : 'bg-white text-stone-800 border-stone-500 hover:bg-stone-200'
@@ -1041,9 +1269,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
         {/* Colored Indicator Lamp */}
         <div className="space-y-1">
-          <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
-            Цвет горящего индикатора (Табл. 2)
-          </div>
+          <div className="text-[11px] font-bold text-stone-700">Цвет горящего индикатора</div>
           <div className="grid grid-cols-2 gap-1.5">
             {BOMB_INDICATOR_RULES.map((rule) => {
               const lamp = INDICATOR_LAMP_STYLES[rule.color];
@@ -1056,7 +1282,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                     soundEngine.playTick();
                     setNoteIndicator((prev) => (prev === rule.code ? null : rule.code));
                   }}
-                  className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors flex items-center justify-between gap-1 ${
+                  className={`px-2 py-1.5 border text-[11px] font-bold cursor-pointer transition-colors flex items-center justify-between gap-1 ${
                     active
                       ? 'bg-stone-900 text-amber-300 border-stone-950'
                       : 'bg-white text-stone-900 border-stone-500 hover:bg-stone-200'
@@ -1066,7 +1292,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                     <span className={`w-2.5 h-2.5 rounded-full border shrink-0 ${lamp.lightDot}`} />
                     <span className="truncate">{rule.colorLabel}</span>
                   </span>
-                  <span className="text-[10px] opacity-85 shrink-0">
+                  <span className="font-mono text-[10px] opacity-85 shrink-0 tabular-nums">
                     {rule.offset >= 0 ? `+${rule.offset}` : rule.offset}
                   </span>
                 </button>
@@ -1082,11 +1308,11 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       <div className="rounded-xl bg-[#121822] border-2 border-slate-700 p-3.5 text-white space-y-3 shadow-lg">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="font-mono text-[10px] font-bold text-slate-400 uppercase">
-              ЗАРЯД {room.currentRound + 1}/{room.totalRounds}
+            <div className="font-mono text-[10px] font-bold text-slate-400">
+              Заряд {room.currentRound + 1}/{room.totalRounds}
             </div>
-            <div className="font-mono text-sm font-black text-emerald-400">
-              ОБЕЗВРЕЖЕНО {defusedCount}/{bomb.modules.length}
+            <div className="font-mono text-sm font-black text-emerald-400 tabular-nums">
+              Обезврежено {defusedCount}/{bomb.modules.length}
             </div>
           </div>
 
@@ -1107,7 +1333,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               <span
                 key={mod.id}
                 title={`Отсек #${idx + 1}`}
-                className={`w-6 h-6 rounded border font-mono text-[11px] font-black flex items-center justify-center ${
+                className={`w-6 h-6 rounded border font-mono text-[11px] font-black flex items-center justify-center tabular-nums ${
                   mod.defused
                     ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
                     : 'bg-slate-900 border-slate-700 text-slate-400'
@@ -1153,15 +1379,15 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       </div>
     );
 
-    /** Live Answers Panel from Mathematicians (visible to Instructor) */
+    /** Live Answers Panel from Mathematicians */
     const renderMathNotesFeed = () => (
       <div className="rounded-xl bg-[#0F172A] border border-sky-500/50 overflow-hidden shadow-lg">
         <div className="px-3.5 py-2 border-b border-slate-800 bg-sky-950/50 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-mono font-black text-sky-200">
+          <div className="flex items-center gap-2 text-xs font-bold text-sky-200">
             <Calculator className="w-3.5 h-3.5 text-sky-400" />
-            <span>ОТВЕТЫ МАТЕМАТИКОВ</span>
+            <span>Ответы математиков</span>
           </div>
-          <span className="font-mono text-[10px] text-sky-300 font-bold">
+          <span className="font-mono text-[11px] text-sky-300 font-bold tabular-nums">
             {mathNotesList.length}/{bomb.modules.length}
           </span>
         </div>
@@ -1190,7 +1416,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                       {note.authorName}
                     </span>
                   </div>
-                  <span className="font-mono text-sm font-black text-sky-300 shrink-0">
+                  <span className="font-mono text-sm font-black text-sky-300 shrink-0 tabular-nums">
                     = {note.answer}
                   </span>
                 </div>
@@ -1201,22 +1427,22 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       </div>
     );
 
-    /** Task Clipboard with inline "Написать ответ" per task (for Mathematician & 2P Instructor+Math) */
+    /** Task Clipboard with isolated MathTaskCard items */
     const renderMathTasksBoard = (twoColumns: boolean) => (
       <div className="rounded-2xl bg-[#FBF8F1] text-slate-900 border-2 border-slate-800 shadow-xl overflow-hidden">
         <div className="px-4 py-3 bg-[#1E2532] text-white border-b-2 border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ClipboardList className="w-4 h-4 text-sky-400 shrink-0" />
             <div>
-              <div className="text-xs sm:text-sm font-black tracking-wide uppercase">
-                ЗАДАНИЯ ПО ШИФРАМ ОТСЕКОВ
+              <div className="text-xs sm:text-sm font-black">
+                Задания по шифрам отсеков
               </div>
               <div className="text-[11px] text-slate-300">
                 Решайте задачи и жмите «Написать ответ», чтобы передать ключ команде
               </div>
             </div>
           </div>
-          <span className="font-mono text-xs font-black text-emerald-300 shrink-0">
+          <span className="font-mono text-xs font-black text-emerald-300 shrink-0 tabular-nums">
             Снято {defusedCount}/{bomb.modules.length}
           </span>
         </div>
@@ -1228,115 +1454,16 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               : 'space-y-2.5 max-h-[380px]'
           }`}
         >
-          {bomb.modules.map((mod, idx) => {
-            const savedNote = bomb.mathNotes?.[mod.id];
-            const isInputOpen = openAnswerModId === mod.id;
-            const draftVal = answerDrafts[mod.id] ?? savedNote?.answer ?? '';
-
-            return (
-              <div
-                key={mod.id}
-                className={`rounded-xl border-2 p-3 transition-all flex flex-col justify-between gap-2.5 ${
-                  mod.defused
-                    ? 'bg-emerald-50 border-emerald-500/70 opacity-75'
-                    : savedNote
-                      ? 'bg-sky-50/70 border-sky-500/70'
-                      : 'bg-white border-slate-300'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="px-2.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-xs sm:text-sm font-black tracking-wider shrink-0">
-                        {mod.serialTag}
-                      </span>
-                      <span className="text-[11px] font-mono font-bold text-slate-500">
-                        Отсек #{idx + 1}
-                      </span>
-                    </div>
-
-                    {mod.defused ? (
-                      <span className="text-[11px] font-mono font-black text-emerald-700 flex items-center gap-1 shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        СНЯТО
-                      </span>
-                    ) : savedNote ? (
-                      <span className="px-2 py-0.5 rounded bg-sky-600 text-white font-mono text-[11px] font-black shrink-0">
-                        Ответ: {savedNote.answer}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <div className="text-sm text-slate-950 font-medium leading-relaxed">
-                    <MathText text={mod.mathPrompt} />
-                  </div>
-                </div>
-
-                {/* Inline "Написать ответ" Button & Form */}
-                {!mod.defused && isPlaying && (
-                  <div className="pt-2 border-t border-slate-200">
-                    {isInputOpen ? (
-                      <form
-                        onSubmit={(e) => handleSubmitTaskAnswer(mod.id, e)}
-                        className="flex items-center gap-1.5"
-                      >
-                        <input
-                          type="text"
-                          autoFocus
-                          value={draftVal}
-                          onChange={(e) =>
-                            setAnswerDrafts((prev) => ({ ...prev, [mod.id]: e.target.value }))
-                          }
-                          maxLength={24}
-                          placeholder="Введите число..."
-                          className="flex-1 min-w-0 rounded-lg bg-white border-2 border-sky-500 px-2.5 py-1.5 font-mono text-xs sm:text-sm font-bold text-slate-950 focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!draftVal.trim()}
-                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shrink-0"
-                        >
-                          Отправить
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setOpenAnswerModId(null)}
-                          className="px-2 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer shrink-0"
-                        >
-                          ✕
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-slate-500 truncate">
-                          {savedNote
-                            ? `Отправил(а): ${savedNote.authorName}`
-                            : 'Ответ ещё не записан'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playTick();
-                            setOpenAnswerModId(mod.id);
-                            if (savedNote && answerDrafts[mod.id] === undefined) {
-                              setAnswerDrafts((prev) => ({
-                                ...prev,
-                                [mod.id]: savedNote.answer,
-                              }));
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-sky-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
-                        >
-                          <MessageSquarePlus className="w-3.5 h-3.5 text-amber-300" />
-                          <span>{savedNote ? 'Изменить ответ' : 'Написать ответ'}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {bomb.modules.map((mod, idx) => (
+            <MathTaskCard
+              key={mod.id}
+              mod={mod}
+              index={idx}
+              savedNote={bomb.mathNotes?.[mod.id]}
+              isPlaying={isPlaying}
+              onSubmitMathNote={onSubmitMathNote}
+            />
+          ))}
         </div>
       </div>
     );
@@ -1436,18 +1563,18 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                     <Bomb className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="font-mono text-[11px] font-bold text-slate-400">
-                      ЗАРЯД {room.currentRound + 1}/{room.totalRounds} · ОТКЛЮЧЕНО{' '}
+                    <div className="font-mono text-[11px] font-bold text-slate-400 tabular-nums">
+                      Заряд {room.currentRound + 1}/{room.totalRounds} · Отключено{' '}
                       <span className="text-emerald-400 font-black">
                         {defusedCount}/{bomb.modules.length}
                       </span>
                     </div>
-                    <div className="text-sm font-black tracking-wide text-white uppercase">
+                    <div className="text-sm font-black tracking-wide text-white">
                       {isAllDefused
-                        ? 'УСТРОЙСТВО ОБЕЗВРЕЖЕНО'
+                        ? 'Устройство обезврежено'
                         : isExploded
-                          ? 'ДЕТОНАЦИЯ ЗАРЯДА!'
-                          : 'КОРПУС ЗАРЯДА · ПАНЕЛЬ САПЁРА'}
+                          ? 'Детонация заряда!'
+                          : 'Корпус заряда · Панель сапёра'}
                     </div>
                   </div>
                 </div>
@@ -1462,9 +1589,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                   />
 
                   <div className="flex flex-col items-end gap-1">
-                    <span className="font-mono text-[10px] font-bold text-slate-400 uppercase">
-                      Ошибки
-                    </span>
+                    <span className="text-[10px] font-bold text-slate-400">Ошибки</span>
                     <div className="flex items-center gap-1.5">
                       {Array.from({ length: bomb.maxStrikes }).map((_, idx) => {
                         const usedStrike = idx >= bomb.strikesLeft;
@@ -1487,13 +1612,13 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               </div>
             </div>
 
-            {/* 2. BOLTED EDGEWORK HARDWARE STRIP (S/N Plate + AA Battery Bay + Colored Indicator Lamp + Seal) */}
+            {/* 2. BOLTED EDGEWORK HARDWARE STRIP */}
             {casing && (
               <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {/* Riveted Serial Number Metal Plate */}
                 <div className="rounded-lg bg-gradient-to-b from-[#CBD5E1] to-[#94A3B8] text-slate-950 border-2 border-[#475569] px-2.5 py-2 shadow-inner flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-[9px] font-mono font-black tracking-wide text-slate-700 uppercase">
-                    <span>СЕРИЙНЫЙ № (S/N)</span>
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-700">
+                    <span>Серийный номер</span>
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-600" />
                   </div>
                   <div className="font-mono text-sm sm:text-base font-black tracking-[0.12em] text-slate-950 mt-0.5">
@@ -1506,9 +1631,11 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
                 {/* Physical AA Battery Bay */}
                 <div className="rounded-lg bg-[#0E131C] border-2 border-[#475569] px-2.5 py-2 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-[9px] font-mono font-bold text-slate-400 uppercase">
-                    <span>БАТАРЕЙКИ</span>
-                    <span className="text-amber-300 font-black">{casing.batteries} ШТ.</span>
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                    <span>Батарейки</span>
+                    <span className="text-amber-300 font-black tabular-nums">
+                      {casing.batteries} шт.
+                    </span>
                   </div>
                   <div className="flex items-center gap-1 mt-1">
                     {Array.from({ length: 4 }).map((_, idx) => {
@@ -1538,8 +1665,8 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
                 {/* Glowing COLORED Hardware Indicator Lamp */}
                 <div className="rounded-lg bg-[#0E131C] border-2 border-[#475569] px-2.5 py-2 flex flex-col justify-between">
-                  <div className="text-[9px] font-mono font-bold text-slate-400 uppercase">
-                    ИНДИКАТОР ({casing.indicator})
+                  <div className="text-[10px] font-bold text-slate-400">
+                    Индикатор ({casing.indicator})
                   </div>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span
@@ -1555,9 +1682,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
                 {/* Security Seal Plate */}
                 <div className="rounded-lg bg-[#0E131C] border-2 border-[#475569] px-2.5 py-2 flex flex-col justify-between">
-                  <div className="text-[9px] font-mono font-bold text-slate-400 uppercase">
-                    ПЛОМБА КОРПУСА
-                  </div>
+                  <div className="text-[10px] font-bold text-slate-400">Пломба корпуса</div>
                   <div className="flex items-center gap-1.5 mt-1">
                     <span
                       className={`w-3 h-3 rounded-full border shrink-0 ${SEAL_COLOR_DOT[casing.sealColor]}`}
@@ -1572,10 +1697,10 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
             {/* 3. BOLTED STEEL MODULE BAYS GRID */}
             <div className="mt-3.5 rounded-xl bg-[#0D131D] border-2 border-[#3C4759] p-3 space-y-3 shadow-inner">
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-                <span>ОТСЕКИ БОМБЫ ({bomb.modules.length}) — НАЖМИТЕ ДЛЯ ДОСТУПА</span>
-                <span className="text-amber-300 font-black">
-                  ШИФР: {activeModule?.serialTag}
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Отсеки бомбы ({bomb.modules.length}) — нажмите для доступа</span>
+                <span className="font-mono text-amber-300 font-black">
+                  Шифр: {activeModule?.serialTag}
                 </span>
               </div>
 
@@ -1590,11 +1715,11 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                         soundEngine.playTick();
                         onSelectModule(idx);
                       }}
-                      className={`relative rounded-lg border-2 px-2.5 py-2 text-left transition-all cursor-pointer ${
+                      className={`relative rounded-lg border-2 px-2.5 py-2 text-left transition-colors cursor-pointer ${
                         mod.defused
                           ? 'bg-[#092119] border-emerald-500/80 text-emerald-200'
                           : isSelected
-                            ? 'bg-[#251E10] border-amber-400 text-white shadow-[0_0_0_1px_rgba(251,191,36,0.4)]'
+                            ? 'bg-[#251E10] border-amber-400 text-white'
                             : 'bg-[#19212E] border-[#3F4B5E] text-slate-200 hover:border-slate-400'
                       }`}
                     >
@@ -1605,7 +1730,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                         <span
                           className={`w-2.5 h-2.5 rounded-full shrink-0 border ${
                             mod.defused
-                              ? 'bg-emerald-400 border-emerald-200 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                              ? 'bg-emerald-400 border-emerald-200'
                               : isSelected
                                 ? 'bg-amber-400 border-amber-200'
                                 : 'bg-red-500 border-red-300'
@@ -1624,7 +1749,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               {/* 4. EXPANDED ACTIVE SERVICE BAY */}
               {activeModule && (
                 <div
-                  className={`rounded-xl border-2 p-3.5 transition-all ${
+                  className={`rounded-xl border-2 p-3.5 transition-colors ${
                     shakingModId === activeModule.id ? 'animate-shake border-red-500' : ''
                   } ${
                     activeModule.defused
@@ -1642,11 +1767,11 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                       </h3>
                     </div>
                     <span
-                      className={`font-mono text-[11px] font-black uppercase ${
+                      className={`font-mono text-[11px] font-black ${
                         activeModule.defused ? 'text-emerald-400' : 'text-red-400'
                       }`}
                     >
-                      {activeModule.defused ? 'ОТСЕК ОБЕЗВРЕЖЕН' : 'АКТИВЕН'}
+                      {activeModule.defused ? 'Отсек обезврежен' : 'Активен'}
                     </span>
                   </div>
 
@@ -1690,13 +1815,13 @@ export const BombDefusalView: React.FC<Props> = React.memo(
     const roleHeadline = (() => {
       switch (myRole) {
         case 'sapper':
-          return 'ВЫ — САПЁР! Бомба только у вас. Диктуйте S/N, батарейки, цвет лампы и шифр отсека — выполняйте приказы Инструктора!';
+          return 'Вы — Сапёр. Бомба только у вас: диктуйте серийный номер, батарейки, цвет лампы и шифр отсека.';
         case 'instructor':
-          return 'ВЫ — ИНСТРУКТОР! Инструкция только у вас. Расшифруйте параграф § по 3 осям, учтите цвет лампы и командуйте Сапёру!';
+          return 'Вы — Инструктор. Инструкция только у вас: расшифруйте параграф по 3 осям, учтите цвет лампы и командуйте Сапёру.';
         case 'mathematician':
-          return 'ВЫ — МАТЕМАТИК! Решайте задачи по шифрам отсеков и нажимайте «Написать ответ» — Инструктор сразу увидит ключ!';
+          return 'Вы — Математик. Решайте задачи по шифрам отсеков и жмите «Написать ответ» — ключ сразу появится у Инструктора.';
         case 'instructor_math':
-          return 'ВЫ — ИНСТРУКТОР + МАТЕМАТИК! Решайте задачи справа, ищите параграф § по 3 осям слева и диктуйте действия Сапёру!';
+          return 'Вы — Инструктор + Математик. Решайте задачи справа, ищите параграф по 3 осям слева и диктуйте действия Сапёру.';
       }
     })();
 
@@ -1727,7 +1852,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
             ) : (
               <ShieldAlert className="w-5 h-5 text-red-400 shrink-0" />
             )}
-            <div className="text-xs sm:text-sm font-extrabold text-white leading-snug">
+            <div className="text-xs sm:text-sm font-bold text-white leading-snug">
               {roleHeadline}
             </div>
           </div>
@@ -1739,7 +1864,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                 soundEngine.playTick();
                 setShowBriefing(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <HelpCircle className="w-3.5 h-3.5" />
               <span>Инструктаж</span>
@@ -1757,8 +1882,8 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                   <AnimalAvatar animal={p.animal} size="xs" mood="idle" />
                   <span className="max-w-[90px] truncate">{p.name}</span>
                   {p.isHost && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
-                  <span className="font-mono text-[10px] opacity-90">
-                    {pRole ? ROLE_SHORT_LABEL[pRole] : 'Отряд'}
+                  <span className="text-[11px] opacity-90">
+                    · {pRole ? ROLE_SHORT_LABEL[pRole] : 'Отряд'}
                   </span>
                 </div>
               );
@@ -1770,39 +1895,38 @@ export const BombDefusalView: React.FC<Props> = React.memo(
         {/* 4 STRICTLY ASYMMETRIC ROLE WORKSPACES (ZERO DATA LEAK!)                    */}
         {/* ========================================================================== */}
 
-        {/* 1) SAPPER WORKSPACE: Bomb ONLY + Comms & Radio Chat (NO tasks, NO manual!) */}
+        {/* 1) SAPPER WORKSPACE */}
         {myRole === 'sapper' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-8">{renderPhysicalBriefcaseBomb()}</div>
             <div className="lg:col-span-4 space-y-4">
-              {/* Sapper Voice-Callout Quick Card */}
               {bomb.casing && (
                 <div className="rounded-xl bg-[#121822] border-2 border-slate-700 p-4 text-white space-y-3 shadow-lg">
-                  <div className="font-mono text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                  <div className="text-xs font-black text-amber-300 flex items-center gap-2">
                     <Bomb className="w-4 h-4 text-red-400" />
-                    <span>ПРОДИКТУЙТЕ КОМАНДЕ</span>
+                    <span>Что продиктовать команде</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-lg bg-slate-900 border border-slate-700 p-2.5">
-                      <div className="font-mono text-[9px] text-slate-400 uppercase">Серийный №</div>
+                      <div className="text-[10px] text-slate-400">Серийный номер</div>
                       <div className="font-mono text-sm font-black text-white mt-0.5">
                         {bomb.casing.serialNumber}
                       </div>
-                      <div className="text-[10px] text-amber-300 font-bold mt-0.5">
-                        Посл. цифра: {bomb.casing.serialLastDigitEven ? 'Чётная' : 'Нечётная'}
+                      <div className="text-[11px] text-amber-300 font-bold mt-0.5">
+                        {bomb.casing.serialLastDigitEven ? 'Чётный' : 'Нечётный'}
                       </div>
                     </div>
                     <div className="rounded-lg bg-slate-900 border border-slate-700 p-2.5">
-                      <div className="font-mono text-[9px] text-slate-400 uppercase">Батарейки</div>
-                      <div className="font-mono text-sm font-black text-amber-300 mt-0.5">
+                      <div className="text-[10px] text-slate-400">Батарейки</div>
+                      <div className="font-mono text-sm font-black text-amber-300 mt-0.5 tabular-nums">
                         {bomb.casing.batteries} шт.
                       </div>
-                      <div className="text-[10px] text-slate-300 mt-0.5">
-                        Группа: {bomb.casing.batteries <= 2 ? '1–2 бат.' : '3–4 бат.'}
+                      <div className="text-[11px] text-slate-300 mt-0.5">
+                        {bomb.casing.batteries <= 2 ? '1–2 батарейки' : '3–4 батарейки'}
                       </div>
                     </div>
                     <div className="rounded-lg bg-slate-900 border border-slate-700 p-2.5">
-                      <div className="font-mono text-[9px] text-slate-400 uppercase">Индикатор</div>
+                      <div className="text-[10px] text-slate-400">Цвет индикатора</div>
                       <div className="font-mono text-xs font-black text-white mt-0.5 flex items-center gap-1.5">
                         <span
                           className={`w-2.5 h-2.5 rounded-full ${
@@ -1816,13 +1940,11 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                       </div>
                     </div>
                     <div className="rounded-lg bg-amber-950/40 border border-amber-500/60 p-2.5">
-                      <div className="font-mono text-[9px] text-amber-300 uppercase">
-                        Текущий шифр
-                      </div>
+                      <div className="text-[10px] text-amber-300">Текущий шифр</div>
                       <div className="font-mono text-sm font-black text-amber-300 mt-0.5">
                         {activeModule?.serialTag || '—'}
                       </div>
-                      <div className="text-[10px] text-slate-300 truncate mt-0.5">
+                      <div className="text-[11px] text-slate-300 truncate mt-0.5">
                         {activeModule?.title || ''}
                       </div>
                     </div>
@@ -1830,12 +1952,16 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                 </div>
               )}
 
-              {renderRadioChat(false)}
+              <SquadRadioChat
+                messages={room.messages}
+                myRole={myRole}
+                onSendChat={onSendChat}
+              />
             </div>
           </div>
         )}
 
-        {/* 2) INSTRUCTOR WORKSPACE (3+ players): Manual ONLY + Desk/Notes/MathFeed/Chat */}
+        {/* 2) INSTRUCTOR WORKSPACE (3+ players) */}
         {myRole === 'instructor' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-8">
@@ -1851,25 +1977,29 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               {renderTelemetryBox()}
               {renderMathNotesFeed()}
               {renderInstructorScratchpad()}
-              {renderRadioChat(true)}
+              <SquadRadioChat
+                messages={room.messages}
+                myRole={myRole}
+                compactHeight
+                onSendChat={onSendChat}
+              />
             </div>
           </div>
         )}
 
-        {/* 3) MATHEMATICIAN WORKSPACE (3+ players): Progress + Tasks with "Написать ответ" + Radio */}
+        {/* 3) MATHEMATICIAN WORKSPACE (3+ players) */}
         {myRole === 'mathematician' && (
           <div className="space-y-4">
-            {/* Compact Progress & Countdown Banner */}
             <div className="rounded-xl bg-[#121822] border-2 border-slate-700 px-4 py-3 text-white flex flex-wrap items-center justify-between gap-4 shadow-lg">
               <div className="flex items-center gap-4 min-w-0">
                 <div className="w-11 h-11 rounded-xl bg-sky-950 border-2 border-sky-400/70 flex items-center justify-center shrink-0">
                   <Calculator className="w-5 h-5 text-sky-300" />
                 </div>
                 <div>
-                  <div className="font-mono text-[11px] font-bold text-slate-400 uppercase">
-                    ПРОГРЕСС ОТРЯДА · ЗАРЯД {room.currentRound + 1}/{room.totalRounds}
+                  <div className="text-xs font-semibold text-slate-400">
+                    Прогресс отряда · Заряд {room.currentRound + 1}/{room.totalRounds}
                   </div>
-                  <div className="text-base sm:text-lg font-black text-emerald-400">
+                  <div className="text-base sm:text-lg font-black text-emerald-400 tabular-nums">
                     Обезврежено отсеков: {defusedCount} из {bomb.modules.length}
                   </div>
                 </div>
@@ -1927,13 +2057,17 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               <div className="lg:col-span-8">{renderMathTasksBoard(true)}</div>
               <div className="lg:col-span-4 space-y-4">
                 {renderMathNotesFeed()}
-                {renderRadioChat(false)}
+                <SquadRadioChat
+                  messages={room.messages}
+                  myRole={myRole}
+                  onSendChat={onSendChat}
+                />
               </div>
             </div>
           </div>
         )}
 
-        {/* 4) 2-PLAYER HYBRID WORKSPACE (INSTRUCTOR + MATHEMATICIAN): Manual Left + Tasks & Scratchpad Right */}
+        {/* 4) 2-PLAYER HYBRID WORKSPACE (INSTRUCTOR + MATHEMATICIAN) */}
         {myRole === 'instructor_math' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7">
@@ -1950,12 +2084,17 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               {renderTelemetryBox()}
               {renderMathTasksBoard(false)}
               {renderInstructorScratchpad()}
-              {renderRadioChat(true)}
+              <SquadRadioChat
+                messages={room.messages}
+                myRole={myRole}
+                compactHeight
+                onSendChat={onSendChat}
+              />
             </div>
           </div>
         )}
 
-        {/* Animated Role Briefing Modal */}
+        {/* Step-by-Step Illustrated Role Briefing Carousel */}
         <BombBriefingModal
           open={showBriefing}
           myRole={myRole}
@@ -1963,7 +2102,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
           roles={bomb.roles || {}}
           meId={me?.id}
           sectorsCount={bomb.modules.length}
-          onClose={() => setShowBriefing(false)}
+          onClose={closeBriefing}
         />
       </div>
     );
