@@ -156,6 +156,7 @@ const KtaneManualBinder: React.FC<{
   compact?: boolean;
 }> = React.memo(({ routingTable, manual, highlightedColumn, notedIndicator, compact }) => {
   const [binderTab, setBinderTab] = useState<'tables' | 'paragraphs'>('tables');
+  const [showGuideExample, setShowGuideExample] = useState(true);
   const [focusedParagraph, setFocusedParagraph] = useState<string | null>(null);
   const [paragraphQuery, setParagraphQuery] = useState('');
   const [checkedParagraphs, setCheckedParagraphs] = useState<Record<string, boolean>>({});
@@ -264,26 +265,134 @@ const KtaneManualBinder: React.FC<{
               compact ? 'max-h-[580px]' : 'max-h-[700px]'
             }`}
           >
-            {/* 3-Step Procedure Box */}
-            <div className="border-2 border-stone-800 bg-[#FBF8F0] p-3.5 text-xs sm:text-sm space-y-1.5 leading-snug">
-              <div className="font-mono text-[11px] font-black uppercase tracking-wider text-red-800">
-                АЛГОРИТМ РАБОТЫ ИНСТРУКТОРА
+            {/* Illustrated Casing Schematic + Step-by-Step Worked Decoding Example */}
+            <div className="border-2 border-stone-800 bg-[#FBF8F0] overflow-hidden">
+              <div className="px-3.5 py-2 bg-[#EAE1CA] border-b border-stone-700 flex items-center justify-between gap-2">
+                <div className="font-mono text-[11px] font-black uppercase tracking-wider text-red-900">
+                  ПАМЯТКА: ГДЕ БРАТЬ S/N И НАГЛЯДНЫЙ ПРИМЕР РАСШИФРОВКИ
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playTick();
+                    setShowGuideExample((v) => !v);
+                  }}
+                  className="font-mono text-[10px] font-black text-stone-800 underline hover:text-red-800 cursor-pointer shrink-0"
+                >
+                  {showGuideExample ? 'Свернуть пример' : 'Показать пример'}
+                </button>
               </div>
-              <p className="text-stone-900">
-                <strong>1.</strong> Запросите у сапёров <strong>серийный номер (S/N)</strong>,{' '}
-                <strong>число батареек</strong> и <strong>горящий индикатор</strong> на корпусе.
-              </p>
-              <p className="text-stone-900">
-                <strong>2.</strong> По <strong>первым 2 буквам шифра</strong> сектора (напр.{' '}
-                <span className="font-mono font-bold">VX</span> из{' '}
-                <span className="font-mono font-bold">VX-418-K</span>) и столбцу корпуса найдите в{' '}
-                <strong>Таблице 1</strong> нужный параграф{' '}
-                <span className="font-mono font-bold">§ XX</span>.
-              </p>
-              <p className="text-stone-900">
-                <strong>3.</strong> Скорректируйте ответ сапёров по <strong>Таблице 2</strong> и
-                продиктуйте действие из параграфа!
-              </p>
+
+              {showGuideExample && (
+                <div className="p-3.5 space-y-3 text-xs leading-snug">
+                  {/* Part A: Visual Diagram of Where Operators Read Edgework on the Bomb */}
+                  <div className="space-y-1.5">
+                    <div className="font-mono text-[10px] font-black uppercase text-stone-600">
+                      1. Что сапёр видит на корпусе бомбы (полоса прямо под таймером):
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {/* Schematic S/N Plate */}
+                      <div className="border border-stone-700 bg-[#E2E8F0] p-2">
+                        <div className="font-mono text-[9px] font-black text-stone-600 uppercase">
+                          Серая табличка: СЕРИЙНЫЙ № (S/N)
+                        </div>
+                        <div className="mt-1 font-mono text-sm font-black tracking-wider text-stone-950">
+                          7K4-B8
+                          <span className="px-1 py-0.5 ml-0.5 bg-red-800 text-white">2</span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-stone-800">
+                          Смотрим <strong>последнюю цифру (2)</strong>: чётная →{' '}
+                          <span className="font-mono font-bold">Чётный S/N</span>
+                        </div>
+                      </div>
+
+                      {/* Schematic Batteries */}
+                      <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
+                        <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
+                          Отсек: БАТАРЕЙКИ
+                        </div>
+                        <div className="mt-1 flex items-center gap-1">
+                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
+                            AA
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
+                            AA
+                          </span>
+                          <span className="font-mono text-xs font-black text-amber-300 ml-1">
+                            2 шт.
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-stone-300">
+                          1 шт. или ≥ 2 шт. →{' '}
+                          <span className="font-mono font-bold text-amber-300">≥ 2 бат.</span>
+                        </div>
+                      </div>
+
+                      {/* Schematic Indicator + Sector Cipher */}
+                      <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
+                        <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
+                          Лампа + Шифр отсека
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 font-mono text-xs font-black">
+                          <span className="inline-flex items-center gap-1 text-amber-300">
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />
+                            FRK
+                          </span>
+                          <span className="text-stone-500">|</span>
+                          <span className="text-stone-200">
+                            <span className="px-1 bg-amber-400 text-stone-950">VX</span>-418-K
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-stone-300">
+                          Лампа → <strong>Табл. 2</strong>; 2 буквы → <strong>Табл. 1</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Part B: Concrete 3-Step Worked Example */}
+                  <div className="border-t border-dashed border-stone-400 pt-2.5 space-y-1.5">
+                    <div className="font-mono text-[10px] font-black uppercase text-red-900">
+                      2. Пример разбора: сапёр сказал «S/N 7K4-B82, 2 бат., FRK, шифр VX-418-K, ответ 7»
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="bg-white border border-stone-400 p-2">
+                        <div className="font-mono text-[10px] font-black text-stone-500">
+                          ШАГ 1 · ТАБЛИЦА 1
+                        </div>
+                        <div className="text-stone-900 mt-0.5">
+                          Строка <span className="font-mono font-black">VX</span> + столбец{' '}
+                          <span className="font-mono font-bold">Чётный S/N · ≥ 2 бат.</span> ⇒
+                          получаем параграф (напр.{' '}
+                          <span className="font-mono font-black text-red-800">§ 14</span>).
+                        </div>
+                      </div>
+
+                      <div className="bg-white border border-stone-400 p-2">
+                        <div className="font-mono text-[10px] font-black text-stone-500">
+                          ШАГ 2 · ТАБЛИЦА 2
+                        </div>
+                        <div className="text-stone-900 mt-0.5">
+                          Горит индикатор <span className="font-mono font-black">FRK (−1)</span>.
+                          Корректируем ответ задачи:{' '}
+                          <span className="font-mono font-black text-red-800">7 − 1 = 6</span>.
+                        </div>
+                      </div>
+
+                      <div className="bg-white border border-stone-400 p-2">
+                        <div className="font-mono text-[10px] font-black text-stone-500">
+                          ШАГ 3 · ПАРАГРАФ
+                        </div>
+                        <div className="text-stone-900 mt-0.5">
+                          Открываем <span className="font-mono font-black text-red-800">§ 14</span>,
+                          ищем ключ <span className="font-mono font-black">6</span> и диктуем сапёру
+                          действие из этой строки!
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Table 1: Master Paragraph Routing Matrix */}
@@ -876,8 +985,8 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {/* Riveted Serial Number Metal Plate */}
                 <div className="rounded-lg bg-gradient-to-b from-[#CBD5E1] to-[#94A3B8] text-slate-950 border-2 border-[#475569] px-2.5 py-2 shadow-inner flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-[9px] font-mono font-black tracking-widest text-slate-700 uppercase">
-                    <span>SERIAL NO.</span>
+                  <div className="flex items-center justify-between text-[9px] font-mono font-black tracking-wide text-slate-700 uppercase">
+                    <span>СЕРИЙНЫЙ № (S/N)</span>
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-600" />
                   </div>
                   <div className="font-mono text-sm sm:text-base font-black tracking-[0.12em] text-slate-950 mt-0.5">
