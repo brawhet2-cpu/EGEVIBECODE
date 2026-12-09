@@ -421,20 +421,44 @@ export interface BombManualRule {
 }
 
 export type BombIndicatorCode = 'SIG' | 'CAR' | 'FRK' | 'BOB';
+export type BombIndicatorColor = 'emerald' | 'blue' | 'red' | 'amber';
+export type BombRole = 'sapper' | 'instructor' | 'mathematician' | 'instructor_math';
 
 export interface BombCasingInfo {
   serialNumber: string;
   serialLastDigitEven: boolean;
   batteries: number;
   indicator: BombIndicatorCode;
+  indicatorColor: BombIndicatorColor;
+  indicatorColorLabel: string;
   sealColor: 'red' | 'blue' | 'amber' | 'emerald';
   sealLabel: string;
 }
 
-export interface BombRoutingRow {
-  cipherPrefix: string;
-  /** 4 columns: [Even S/N + 1 bat, Even S/N + >=2 bat, Odd S/N + 1 bat, Odd S/N + >=2 bat] */
-  paragraphs: [string, string, string, string];
+/**
+ * 3-Axis Amino-Acid / Genetic Codon style decoding matrix group:
+ * - Left Axis (xBand): 1st letter X of cipher XY-AAA-H ('A–F', 'G–M', 'N–S', 'T–Z')
+ * - Top Axis (4 columns): 2nd letter Y + S/N parity
+ * - Right Axis (4 sub-rows per group): trailing letter H + Batteries count (1–2 vs 3–4)
+ */
+export interface BombCodonGroup {
+  xBandIndex: 0 | 1 | 2 | 3;
+  xBandLabel: string;
+  /** 4 sub-rows (Right Axis), each with 4 paragraph codes (Top Axis) */
+  subRows: [
+    [string, string, string, string],
+    [string, string, string, string],
+    [string, string, string, string],
+    [string, string, string, string],
+  ];
+}
+
+export interface BombMathNote {
+  moduleId: string;
+  serialTag: string;
+  answer: string;
+  authorName: string;
+  timestamp: number;
 }
 
 export interface BombModulePublic {
@@ -457,14 +481,18 @@ export interface BombManualSection {
 }
 
 export interface BombStatePublic {
+  myRole: BombRole | null;
+  roles: Record<string, BombRole>;
+  bombSapperId: string | null;
   bombExpertId: string | null;
   strikesLeft: number;
   maxStrikes: number;
   activeModuleIndex: number;
   casing: BombCasingInfo | null;
   modules: BombModulePublic[];
-  routingTable: BombRoutingRow[] | null;
+  codonTable: BombCodonGroup[] | null;
   manual: BombManualSection[] | null;
+  mathNotes: Record<string, BombMathNote>;
   lastActionText: string | null;
   lastActionTone: 'info' | 'success' | 'error' | null;
   outcome: 'active' | 'defused' | 'exploded' | null;

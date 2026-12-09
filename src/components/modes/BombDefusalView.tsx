@@ -17,35 +17,46 @@ import {
   Waves,
   Wind,
   KeyRound,
-  FileText,
   Crown,
   Search,
   ClipboardList,
   Table2,
   Check,
   Pencil,
+  Calculator,
+  HelpCircle,
+  MessageSquarePlus,
 } from 'lucide-react';
 import {
   BombCasingInfo,
+  BombCodonGroup,
   BombIndicatorCode,
+  BombIndicatorColor,
   BombManualSection,
+  BombMathNote,
   BombModulePublic,
   BombModuleType,
-  BombRoutingRow,
+  BombRole,
   PlayerPublicState,
   RoomPublicState,
 } from '../../shared/types';
-import { BOMB_INDICATOR_RULES, BOMB_ROUTING_COLUMNS } from '../../shared/bombData';
+import {
+  BOMB_INDICATOR_RULES,
+  BOMB_RIGHT_SUBROWS,
+  BOMB_TOP_COLUMNS,
+} from '../../shared/bombData';
 import { MathText } from '../MathText';
 import { AnimalAvatar } from '../AnimalAvatar';
 import { soundEngine } from '../../utils/sound';
 import { BombHardwareModule } from './BombHardwareModules';
+import { BombBriefingModal, ROLE_SHORT_LABEL } from './BombBriefingModal';
 
 interface Props {
   room: RoomPublicState;
   me: PlayerPublicState | undefined;
   onSelectModule: (index: number) => void;
   onAction: (moduleId: string, actionId: string) => void;
+  onSubmitMathNote: (moduleId: string, answer: string) => void;
   onSendChat: (text: string) => void;
 }
 
@@ -80,6 +91,36 @@ const SEAL_COLOR_DOT: Record<BombCasingInfo['sealColor'], string> = {
   amber: 'bg-amber-500 border-amber-200',
   blue: 'bg-blue-600 border-blue-300',
   emerald: 'bg-emerald-600 border-emerald-300',
+};
+
+const INDICATOR_LAMP_STYLES: Record<
+  BombIndicatorColor,
+  { dot: string; glow: string; text: string; lightDot: string }
+> = {
+  emerald: {
+    dot: 'bg-emerald-400 border-emerald-100',
+    glow: 'shadow-[0_0_12px_rgba(52,211,153,0.95)]',
+    text: 'text-emerald-300',
+    lightDot: 'bg-emerald-600 border-emerald-800',
+  },
+  blue: {
+    dot: 'bg-sky-400 border-sky-100',
+    glow: 'shadow-[0_0_12px_rgba(56,189,248,0.95)]',
+    text: 'text-sky-300',
+    lightDot: 'bg-blue-600 border-blue-900',
+  },
+  red: {
+    dot: 'bg-red-500 border-red-200',
+    glow: 'shadow-[0_0_12px_rgba(239,68,68,0.95)]',
+    text: 'text-red-300',
+    lightDot: 'bg-red-600 border-red-900',
+  },
+  amber: {
+    dot: 'bg-amber-400 border-amber-100',
+    glow: 'shadow-[0_0_12px_rgba(251,191,36,0.95)]',
+    text: 'text-amber-300',
+    lightDot: 'bg-amber-500 border-amber-800',
+  },
 };
 
 function formatClock(ms: number): string {
@@ -145,16 +186,19 @@ const BombCountdownDisplay: React.FC<{
 });
 
 /**
- * Authentic KTANE Printed Field Manual Binder (warm cream paper, spiral holes, black-bordered tables).
- * Used both in full 8-col Multiplayer Instructor view and inside Solo's Manual tab.
+ * Authentic KTANE Printed Field Manual Binder with the 4×4×4 Amino-Acid / Genetic-Codon Decoding Matrix!
+ * - Left Axis: 1st letter X ('A–F', 'G–M', 'N–S', 'T–Z')
+ * - Top Axis: 2nd letter Y × S/N last-digit parity
+ * - Right Axis (repeated per X-group): trailing letter H × Batteries ('1–2 бат.' vs '3–4 бат.')
  */
 const KtaneManualBinder: React.FC<{
-  routingTable: BombRoutingRow[] | null;
+  codonTable: BombCodonGroup[] | null;
   manual: BombManualSection[] | null;
-  highlightedColumn: number | null;
+  noteSnParity: 'even' | 'odd' | null;
+  noteBatGroup: 'low' | 'high' | null;
   notedIndicator: BombIndicatorCode | null;
   compact?: boolean;
-}> = React.memo(({ routingTable, manual, highlightedColumn, notedIndicator, compact }) => {
+}> = React.memo(({ codonTable, manual, noteSnParity, noteBatGroup, notedIndicator, compact }) => {
   const [binderTab, setBinderTab] = useState<'tables' | 'paragraphs'>('tables');
   const [showGuideExample, setShowGuideExample] = useState(true);
   const [focusedParagraph, setFocusedParagraph] = useState<string | null>(null);
@@ -192,17 +236,27 @@ const KtaneManualBinder: React.FC<{
     );
   }, [manual, paragraphQuery]);
 
+  const isColHighlighted = (colIdx: number) => {
+    if (noteSnParity === null) return false;
+    return noteSnParity === 'even' ? colIdx <= 1 : colIdx >= 2;
+  };
+
+  const isSubRowHighlighted = (subIdx: number) => {
+    if (noteBatGroup === null) return false;
+    return noteBatGroup === 'low' ? subIdx <= 1 : subIdx >= 2;
+  };
+
   return (
     <div className="relative rounded-2xl bg-[#F6F1E3] text-stone-900 border-2 border-stone-800 shadow-[0_14px_34px_rgba(0,0,0,0.45)] overflow-hidden flex">
       {/* Left Binder Spine & Punch Holes */}
       <div
         aria-hidden="true"
-        className="w-7 sm:w-8 shrink-0 bg-[#E7DEC8] border-r border-stone-400 flex flex-col items-center justify-around py-6 select-none"
+        className="w-6 sm:w-8 shrink-0 bg-[#E7DEC8] border-r border-stone-400 flex flex-col items-center justify-around py-6 select-none"
       >
         {[0, 1, 2, 3, 4, 5].map((hole) => (
           <div
             key={hole}
-            className="w-3.5 h-3.5 rounded-full bg-stone-800/85 border border-stone-500 shadow-inner"
+            className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-stone-800/85 border border-stone-500 shadow-inner"
           />
         ))}
       </div>
@@ -210,17 +264,17 @@ const KtaneManualBinder: React.FC<{
       {/* Main Cream Paper Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Manual Cover Strip */}
-        <div className="px-4 sm:px-5 py-3.5 border-b-2 border-stone-800 bg-[#EFE7D2] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3 border-b-2 border-stone-800 bg-[#EFE7D2] flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-mono text-[11px] font-black tracking-[0.18em] text-red-800 uppercase">
-              ДЛЯ СЛУЖЕБНОГО ПОЛЬЗОВАНИЯ · РЕДАКЦИЯ 3.2
+            <div className="font-mono text-[10px] sm:text-[11px] font-black tracking-[0.16em] text-red-800 uppercase">
+              ДЛЯ СЛУЖЕБНОГО ПОЛЬЗОВАНИЯ · 3-ОСЕВАЯ МАТРИЦА 4.0
             </div>
-            <h2 className="text-base sm:text-lg font-black tracking-tight text-stone-950 leading-tight">
+            <h2 className="text-sm sm:text-lg font-black tracking-tight text-stone-950 leading-tight">
               РУКОВОДСТВО ПО ОБЕЗВРЕЖИВАНИЮ БОМБЫ
             </h2>
           </div>
           <div className="font-mono text-[11px] font-bold text-stone-700 border border-stone-700 px-2 py-0.5 bg-[#F6F1E3]">
-            ВСЕГО ПАРАГРАФОВ: {manual?.length ?? 0}
+            ПАРАГРАФОВ: {manual?.length ?? 0}
           </div>
         </div>
 
@@ -239,7 +293,7 @@ const KtaneManualBinder: React.FC<{
             }`}
           >
             <Table2 className="w-4 h-4 shrink-0" />
-            <span>1. Таблица шифров и поправки</span>
+            <span>1. 3-осевая таблица и поправки</span>
           </button>
           <button
             type="button"
@@ -258,18 +312,18 @@ const KtaneManualBinder: React.FC<{
           </button>
         </div>
 
-        {/* Tab 1: Routing Matrix (Table 1) + Indicator Offset (Table 2) */}
+        {/* Tab 1: 3-Axis Codon Matrix (Table 1) + Colored Indicator Offset (Table 2) */}
         {binderTab === 'tables' ? (
           <div
-            className={`p-4 sm:p-5 space-y-5 overflow-y-auto ${
-              compact ? 'max-h-[580px]' : 'max-h-[700px]'
+            className={`p-3.5 sm:p-5 space-y-4 overflow-y-auto ${
+              compact ? 'max-h-[650px]' : 'max-h-[760px]'
             }`}
           >
-            {/* Illustrated Casing Schematic + Step-by-Step Worked Decoding Example */}
+            {/* Illustrated Worked Decoding Example for XY-AAA-H */}
             <div className="border-2 border-stone-800 bg-[#FBF8F0] overflow-hidden">
-              <div className="px-3.5 py-2 bg-[#EAE1CA] border-b border-stone-700 flex items-center justify-between gap-2">
-                <div className="font-mono text-[11px] font-black uppercase tracking-wider text-red-900">
-                  ПАМЯТКА: ГДЕ БРАТЬ S/N И НАГЛЯДНЫЙ ПРИМЕР РАСШИФРОВКИ
+              <div className="px-3 py-2 bg-[#EAE1CA] border-b border-stone-700 flex items-center justify-between gap-2">
+                <div className="font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-red-900">
+                  ПАМЯТКА: КАК РАСШИФРОВАТЬ КОД XY-AAA-H ПО 3 ОСЯМ
                 </div>
                 <button
                   type="button"
@@ -284,203 +338,239 @@ const KtaneManualBinder: React.FC<{
               </div>
 
               {showGuideExample && (
-                <div className="p-3.5 space-y-3 text-xs leading-snug">
-                  {/* Part A: Visual Diagram of Where Operators Read Edgework on the Bomb */}
-                  <div className="space-y-1.5">
-                    <div className="font-mono text-[10px] font-black uppercase text-stone-600">
-                      1. Что сапёр видит на корпусе бомбы (полоса прямо под таймером):
+                <div className="p-3 space-y-2.5 text-xs leading-snug">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {/* Casing S/N */}
+                    <div className="border border-stone-700 bg-[#E2E8F0] p-2">
+                      <div className="font-mono text-[9px] font-black text-stone-600 uppercase">
+                        Корпус: СЕРИЙНЫЙ № (S/N)
+                      </div>
+                      <div className="mt-1 font-mono text-sm font-black tracking-wider text-stone-950">
+                        7K4-B8
+                        <span className="px-1 py-0.5 ml-0.5 bg-red-800 text-white">2</span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-stone-800">
+                        Последняя цифра <strong>2</strong> →{' '}
+                        <span className="font-mono font-bold">Чёт. S/N</span> (верхняя ось)
+                      </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {/* Schematic S/N Plate */}
-                      <div className="border border-stone-700 bg-[#E2E8F0] p-2">
-                        <div className="font-mono text-[9px] font-black text-stone-600 uppercase">
-                          Серая табличка: СЕРИЙНЫЙ № (S/N)
-                        </div>
-                        <div className="mt-1 font-mono text-sm font-black tracking-wider text-stone-950">
-                          7K4-B8
-                          <span className="px-1 py-0.5 ml-0.5 bg-red-800 text-white">2</span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-stone-800">
-                          Смотрим <strong>последнюю цифру (2)</strong>: чётная →{' '}
-                          <span className="font-mono font-bold">Чётный S/N</span>
-                        </div>
-                      </div>
 
-                      {/* Schematic Batteries */}
-                      <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
-                        <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
-                          Отсек: БАТАРЕЙКИ
-                        </div>
-                        <div className="mt-1 flex items-center gap-1">
-                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
-                            AA
-                          </span>
-                          <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 font-mono text-[10px] font-black">
-                            AA
-                          </span>
-                          <span className="font-mono text-xs font-black text-amber-300 ml-1">
-                            2 шт.
-                          </span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-stone-300">
-                          1 шт. или ≥ 2 шт. →{' '}
-                          <span className="font-mono font-bold text-amber-300">≥ 2 бат.</span>
-                        </div>
+                    {/* Batteries + Color Lamp */}
+                    <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
+                      <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
+                        Корпус: Батарейки + Лампа
                       </div>
+                      <div className="mt-1 flex items-center justify-between gap-1 font-mono text-xs font-black">
+                        <span className="text-amber-300">3 бат. (3–4)</span>
+                        <span className="inline-flex items-center gap-1 text-red-300">
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />
+                          КРАСНЫЙ (FRK)
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-stone-300">
+                        Батарейки → <strong>правая ось</strong>; цвет → <strong>Табл. 2</strong>
+                      </div>
+                    </div>
 
-                      {/* Schematic Indicator + Sector Cipher */}
-                      <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
-                        <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
-                          Лампа + Шифр отсека
-                        </div>
-                        <div className="mt-1 flex items-center gap-2 font-mono text-xs font-black">
-                          <span className="inline-flex items-center gap-1 text-amber-300">
-                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />
-                            FRK
-                          </span>
-                          <span className="text-stone-500">|</span>
-                          <span className="text-stone-200">
-                            <span className="px-1 bg-amber-400 text-stone-950">VX</span>-418-K
-                          </span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-stone-300">
-                          Лампа → <strong>Табл. 2</strong>; 2 буквы → <strong>Табл. 1</strong>
-                        </div>
+                    {/* Dissected Cipher XY-AAA-H */}
+                    <div className="border border-stone-700 bg-stone-900 text-stone-100 p-2">
+                      <div className="font-mono text-[9px] font-bold text-stone-400 uppercase">
+                        Разбор шифра XY-AAA-H
+                      </div>
+                      <div className="mt-1 font-mono text-sm font-black tracking-wider flex items-center gap-0.5">
+                        <span className="px-1 bg-red-600 text-white" title="1-я буква X (Слева)">
+                          B
+                        </span>
+                        <span className="px-1 bg-sky-500 text-slate-950" title="2-я буква Y (Сверху)">
+                          K
+                        </span>
+                        <span className="text-stone-400">-418-</span>
+                        <span className="px-1 bg-amber-400 text-slate-950" title="Последняя буква H (Справа)">
+                          W
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-stone-300">
+                        <strong className="text-red-300">X</strong> слева ·{' '}
+                        <strong className="text-sky-300">Y</strong> сверху ·{' '}
+                        <strong className="text-amber-300">H</strong> справа
                       </div>
                     </div>
                   </div>
 
-                  {/* Part B: Concrete 3-Step Worked Example */}
-                  <div className="border-t border-dashed border-stone-400 pt-2.5 space-y-1.5">
-                    <div className="font-mono text-[10px] font-black uppercase text-red-900">
-                      2. Пример разбора: сапёр сказал «S/N 7K4-B82, 2 бат., FRK, шифр VX-418-K, ответ 7»
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div className="bg-white border border-stone-400 p-2">
-                        <div className="font-mono text-[10px] font-black text-stone-500">
-                          ШАГ 1 · ТАБЛИЦА 1
-                        </div>
-                        <div className="text-stone-900 mt-0.5">
-                          Строка <span className="font-mono font-black">VX</span> + столбец{' '}
-                          <span className="font-mono font-bold">Чётный S/N · ≥ 2 бат.</span> ⇒
-                          получаем параграф (напр.{' '}
-                          <span className="font-mono font-black text-red-800">§ 14</span>).
-                        </div>
-                      </div>
-
-                      <div className="bg-white border border-stone-400 p-2">
-                        <div className="font-mono text-[10px] font-black text-stone-500">
-                          ШАГ 2 · ТАБЛИЦА 2
-                        </div>
-                        <div className="text-stone-900 mt-0.5">
-                          Горит индикатор <span className="font-mono font-black">FRK (−1)</span>.
-                          Корректируем ответ задачи:{' '}
-                          <span className="font-mono font-black text-red-800">7 − 1 = 6</span>.
-                        </div>
-                      </div>
-
-                      <div className="bg-white border border-stone-400 p-2">
-                        <div className="font-mono text-[10px] font-black text-stone-500">
-                          ШАГ 3 · ПАРАГРАФ
-                        </div>
-                        <div className="text-stone-900 mt-0.5">
-                          Открываем <span className="font-mono font-black text-red-800">§ 14</span>,
-                          ищем ключ <span className="font-mono font-black">6</span> и диктуем сапёру
-                          действие из этой строки!
-                        </div>
-                      </div>
-                    </div>
+                  <div className="bg-white border border-stone-400 p-2 text-[11px] text-stone-900 leading-relaxed">
+                    <strong>Пример (шифр BK-418-W, Чёт. S/N, 3 бат., КРАСНЫЙ FRK, ответ 7):</strong>{' '}
+                    слева берём блок <span className="font-mono font-black text-red-800">X: A–F</span> (буква B),
+                    сверху — столбец <span className="font-mono font-black text-sky-900">Y: A–M · Чёт. S/N</span> (буква K),
+                    справа внутри блока — строку <span className="font-mono font-black text-amber-900">H: N–Z · 3–4 бат.</span> (буква W) ⇒
+                    на пересечении находим параграф <strong>§</strong>, затем по <strong>КРАСНОМУ FRK (−1)</strong> считаем{' '}
+                    <span className="font-mono font-black">7 − 1 = 6</span> и диктуем Сапёру действие для ключа <strong>6</strong>!
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Table 1: Master Paragraph Routing Matrix */}
-            <div className="space-y-2">
+            {/* Table 1: 4×4×4 Amino-Acid / Genetic-Codon Decoding Matrix */}
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="font-mono text-xs sm:text-sm font-black uppercase tracking-wide text-stone-950">
-                  ТАБЛИЦА 1. МАТРИЦА ОПРЕДЕЛЕНИЯ ПАРАГРАФА
+                  ТАБЛИЦА 1. 3-ОСЕВАЯ МАТРИЦА ШИФРОВ (XY-AAA-H)
                 </h3>
                 <span className="text-[11px] font-medium text-stone-600">
-                  Нажмите на ячейку §, чтобы открыть параграф
+                  Нажмите на ячейку §, чтобы сразу открыть параграф
                 </span>
               </div>
 
               <div className="overflow-x-auto border-2 border-stone-900 bg-white">
-                <table className="w-full border-collapse text-left">
+                <table className="w-full border-collapse text-center">
                   <thead>
                     <tr className="bg-stone-900 text-[#F6F1E3]">
-                      <th className="px-2.5 py-2 font-mono text-[11px] sm:text-xs font-black border-r border-stone-700 w-20 text-center">
-                        КОД
+                      <th
+                        rowSpan={2}
+                        className="px-2 py-2 font-mono text-[10px] sm:text-xs font-black border-r-2 border-stone-600 w-16 sm:w-20 leading-tight"
+                      >
+                        1-я буква
+                        <div className="text-red-300 text-xs sm:text-sm">X</div>
                       </th>
-                      {BOMB_ROUTING_COLUMNS.map((colLabel, colIdx) => {
-                        const isColActive = highlightedColumn === colIdx;
+                      <th
+                        colSpan={4}
+                        className="px-2 py-1 font-mono text-[10px] font-black tracking-wider uppercase border-b border-stone-700 bg-stone-800 text-sky-200"
+                      >
+                        2-я буква Y + последняя цифра серийного номера (S/N)
+                      </th>
+                      <th
+                        rowSpan={2}
+                        className="px-2 py-2 font-mono text-[10px] sm:text-xs font-black border-l-2 border-stone-600 w-28 sm:w-32 leading-tight"
+                      >
+                        Посл. буква
+                        <div className="text-amber-300 text-xs sm:text-sm">H + Бат.</div>
+                      </th>
+                    </tr>
+                    <tr className="bg-stone-900 text-[#F6F1E3]">
+                      {BOMB_TOP_COLUMNS.map((col) => {
+                        const colActive = isColHighlighted(col.index);
                         return (
                           <th
-                            key={colLabel}
-                            className={`px-2 py-2 font-mono text-[10px] sm:text-xs font-extrabold border-r last:border-r-0 border-stone-700 text-center leading-tight ${
-                              isColActive ? 'bg-amber-400 text-stone-950' : ''
+                            key={col.index}
+                            className={`px-1.5 py-1.5 font-mono text-[10px] sm:text-[11px] font-extrabold border-r last:border-r-0 border-stone-700 leading-tight ${
+                              colActive ? 'bg-amber-400 text-stone-950' : ''
                             }`}
                           >
-                            {colLabel}
+                            <div>{col.yLabel}</div>
+                            <div
+                              className={`text-[9px] sm:text-[10px] ${
+                                colActive ? 'text-stone-900' : 'text-stone-300'
+                              }`}
+                            >
+                              {col.snLabel}
+                            </div>
                           </th>
                         );
                       })}
                     </tr>
                   </thead>
                   <tbody>
-                    {(routingTable || []).map((row, rIdx) => (
-                      <tr
-                        key={row.cipherPrefix}
-                        className={rIdx % 2 === 0 ? 'bg-[#FCF9F2]' : 'bg-[#F2ECDC]'}
-                      >
-                        <td className="px-2.5 py-2 font-mono text-sm font-black text-stone-950 text-center border-t border-r border-stone-800 bg-[#EAE1CA]">
-                          {row.cipherPrefix}
-                        </td>
-                        {row.paragraphs.map((paraCode, colIdx) => {
-                          const isColActive = highlightedColumn === colIdx;
-                          const isDone = Boolean(checkedParagraphs[paraCode]);
-                          return (
+                    {(codonTable || []).map((group) =>
+                      group.subRows.map((cells, subIdx) => {
+                        const subMeta = BOMB_RIGHT_SUBROWS[subIdx];
+                        const rowHi = isSubRowHighlighted(subIdx);
+                        const isFirstInGroup = subIdx === 0;
+                        const isGroupDivider = isFirstInGroup && group.xBandIndex > 0;
+
+                        return (
+                          <tr
+                            key={`${group.xBandIndex}-${subIdx}`}
+                            className={`${
+                              isGroupDivider ? 'border-t-2 border-stone-900' : 'border-t border-stone-300'
+                            } ${subIdx % 2 === 0 ? 'bg-[#FCF9F2]' : 'bg-[#F3EDE0]'}`}
+                          >
+                            {/* Left Axis: X-Band spanning 4 sub-rows (Amino Acid Table style!) */}
+                            {isFirstInGroup && (
+                              <td
+                                rowSpan={4}
+                                className="px-2 py-2 font-mono text-sm sm:text-base font-black text-stone-950 bg-[#EAE1CA] border-r-2 border-stone-800 align-middle"
+                              >
+                                <div className="text-[9px] text-red-900 font-bold uppercase mb-0.5">
+                                  X
+                                </div>
+                                <div>{group.xBandLabel}</div>
+                              </td>
+                            )}
+
+                            {/* 4 Center Paragraph Cells */}
+                            {cells.map((paraCode, colIdx) => {
+                              const colHi = isColHighlighted(colIdx);
+                              const bothHi = colHi && rowHi;
+                              const singleHi =
+                                (colHi && noteBatGroup === null) ||
+                                (rowHi && noteSnParity === null);
+                              const isDone = Boolean(checkedParagraphs[paraCode]);
+                              const isFocused = focusedParagraph === paraCode;
+
+                              return (
+                                <td
+                                  key={`${group.xBandIndex}-${subIdx}-${colIdx}`}
+                                  className={`p-0 border-r border-stone-400 last:border-r-0 ${
+                                    bothHi
+                                      ? 'bg-amber-300/85'
+                                      : singleHi
+                                        ? 'bg-amber-100/75'
+                                        : ''
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => openParagraph(paraCode)}
+                                    className={`w-full h-full px-1.5 py-1.5 font-mono text-xs font-black transition-colors cursor-pointer hover:bg-stone-900 hover:text-amber-300 ${
+                                      isFocused
+                                        ? 'bg-red-800 text-white'
+                                        : isDone
+                                          ? 'text-emerald-800 line-through'
+                                          : 'text-stone-900'
+                                    }`}
+                                  >
+                                    {paraCode}
+                                  </button>
+                                </td>
+                              );
+                            })}
+
+                            {/* Right Axis: H + Batteries (repeated in every X-group!) */}
                             <td
-                              key={`${row.cipherPrefix}-${colIdx}`}
-                              className={`p-0 border-t border-r last:border-r-0 border-stone-700 text-center ${
-                                isColActive ? 'bg-amber-200/80' : ''
+                              className={`px-2 py-1 font-mono text-[10px] sm:text-[11px] font-black text-left border-l-2 border-stone-800 whitespace-nowrap ${
+                                rowHi
+                                  ? 'bg-amber-400 text-stone-950'
+                                  : 'bg-[#EAE1CA] text-stone-900'
                               }`}
                             >
-                              <button
-                                type="button"
-                                onClick={() => openParagraph(paraCode)}
-                                className={`w-full h-full px-2 py-2 font-mono text-xs sm:text-sm font-black transition-colors cursor-pointer hover:bg-stone-900 hover:text-amber-300 ${
-                                  focusedParagraph === paraCode
-                                    ? 'bg-red-800 text-white'
-                                    : isDone
-                                      ? 'text-emerald-800 line-through'
-                                      : 'text-stone-900'
+                              <span>{subMeta.hLabel}</span>
+                              <span
+                                className={`ml-1 font-bold ${
+                                  rowHi ? 'text-stone-900' : 'text-stone-600'
                                 }`}
                               >
-                                {paraCode}
-                              </button>
+                                · {subMeta.batLabel}
+                              </span>
                             </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
 
-            {/* Table 2: Indicator Offset Correction */}
-            <div className="space-y-2">
+            {/* Table 2: Colored Indicator Lamp Offset Correction */}
+            <div className="space-y-1.5">
               <h3 className="font-mono text-xs sm:text-sm font-black uppercase tracking-wide text-stone-950">
-                ТАБЛИЦА 2. ПОПРАВКА КЛЮЧА ПО ИНДИКАТОРУ КОРПУСА
+                ТАБЛИЦА 2. ПОПРАВКА ОТВЕТА ПО ЦВЕТУ ИНДИКАТОРА
               </h3>
               <div className="border-2 border-stone-900 bg-white overflow-hidden">
                 <table className="w-full border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-stone-900 text-[#F6F1E3] font-mono text-[11px] sm:text-xs">
-                      <th className="px-3 py-2 text-left border-r border-stone-700 w-28">
-                        ИНДИКАТОР
+                    <tr className="bg-stone-900 text-[#F6F1E3] font-mono text-[11px]">
+                      <th className="px-3 py-2 text-left border-r border-stone-700 w-44">
+                        ЦВЕТ / ИНДИКАТОР
                       </th>
                       <th className="px-3 py-2 text-left">ПРАВИЛО ПЕРЕСЧЁТА ОТВЕТА ЗАДАЧИ</th>
                     </tr>
@@ -488,19 +578,26 @@ const KtaneManualBinder: React.FC<{
                   <tbody>
                     {BOMB_INDICATOR_RULES.map((rule, idx) => {
                       const isNoted = notedIndicator === rule.code;
+                      const lamp = INDICATOR_LAMP_STYLES[rule.color];
                       return (
                         <tr
                           key={rule.code}
                           className={
                             isNoted
-                              ? 'bg-amber-200/90 font-bold'
+                              ? 'bg-amber-200/95 font-bold'
                               : idx % 2 === 0
                                 ? 'bg-[#FCF9F2]'
                                 : 'bg-[#F2ECDC]'
                           }
                         >
                           <td className="px-3 py-2 font-mono font-black text-stone-950 border-t border-r border-stone-800">
-                            {rule.code}
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`w-3.5 h-3.5 rounded-full border shrink-0 ${lamp.lightDot}`}
+                              />
+                              <span>{rule.colorLabel}</span>
+                              <span className="text-stone-500 text-[11px]">({rule.code})</span>
+                            </div>
                           </td>
                           <td className="px-3 py-2 text-stone-900 border-t border-stone-700 font-semibold">
                             {rule.formulaText}
@@ -568,7 +665,7 @@ const KtaneManualBinder: React.FC<{
             <div
               ref={scrollContainerRef}
               className={`p-4 space-y-3.5 overflow-y-auto ${
-                compact ? 'max-h-[470px]' : 'max-h-[580px]'
+                compact ? 'max-h-[520px]' : 'max-h-[620px]'
               }`}
             >
               {filteredManual.length === 0 ? (
@@ -652,15 +749,22 @@ const KtaneManualBinder: React.FC<{
 });
 
 export const BombDefusalView: React.FC<Props> = React.memo(
-  ({ room, me, onSelectModule, onAction, onSendChat }) => {
+  ({ room, me, onSelectModule, onAction, onSubmitMathNote, onSendChat }) => {
     const bomb = room.bombState;
     const [chatText, setChatText] = useState('');
-    const [soloSheetTab, setSoloSheetTab] = useState<'tasks' | 'manual'>('tasks');
 
     // Instructor's own manual pencil notes (strictly client-local, never auto-filled from bomb!)
     const [noteSnParity, setNoteSnParity] = useState<'even' | 'odd' | null>(null);
-    const [noteBatMany, setNoteBatMany] = useState<boolean | null>(null);
+    const [noteBatGroup, setNoteBatGroup] = useState<'low' | 'high' | null>(null);
     const [noteIndicator, setNoteIndicator] = useState<BombIndicatorCode | null>(null);
+
+    // Mathematician's inline answer drafts & open answer inputs per task
+    const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+    const [openAnswerModId, setOpenAnswerModId] = useState<string | null>(null);
+
+    // Animated Briefing modal state (auto-opens once per bomb round)
+    const [showBriefing, setShowBriefing] = useState(false);
+    const briefingShownKeyRef = useRef<string | null>(null);
 
     const [attemptedByMod, setAttemptedByMod] = useState<Record<string, string[]>>({});
     const [defusedActionByMod, setDefusedActionByMod] = useState<Record<string, string>>({});
@@ -672,12 +776,24 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       setAttemptedByMod({});
       setDefusedActionByMod({});
       setPendingActionByMod({});
+      setAnswerDrafts({});
+      setOpenAnswerModId(null);
       setShakingModId(null);
       setNoteSnParity(null);
-      setNoteBatMany(null);
+      setNoteBatGroup(null);
       setNoteIndicator(null);
       lastActionRef.current = null;
     }, [room.currentRound, bomb?.modules.length]);
+
+    // Auto-show animated role briefing at the start of each bomb round
+    useEffect(() => {
+      if (!bomb?.myRole || room.status !== 'playing') return;
+      const key = `${room.code}:${room.currentRound}:${bomb.myRole}`;
+      if (briefingShownKeyRef.current !== key) {
+        briefingShownKeyRef.current = key;
+        setShowBriefing(true);
+      }
+    }, [room.code, room.currentRound, room.status, bomb?.myRole]);
 
     const defusedCountVal = bomb ? bomb.modules.filter((m) => m.defused).length : 0;
 
@@ -726,29 +842,22 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       pendingActionByMod,
     ]);
 
-    const connectedCount = room.players.filter((p) => p.connected).length;
-    const isExpert = Boolean(me && bomb && me.id === bomb.bombExpertId);
-    const isSolo = connectedCount <= 1;
-    const isMultiplayerExpert = isExpert && !isSolo;
-    const expertPlayer = room.players.find((p) => p.id === bomb?.bombExpertId);
-    const isPlaying = room.status === 'playing';
-    const canOperateHardware = isPlaying && (!isExpert || isSolo);
-
     const activeModule: BombModulePublic | undefined = useMemo(
       () => bomb?.modules[bomb.activeModuleIndex] || bomb?.modules[0],
       [bomb?.modules, bomb?.activeModuleIndex]
     );
 
-    const highlightedColumn = useMemo(() => {
-      if (noteSnParity === null || noteBatMany === null) return null;
-      return (noteSnParity === 'odd' ? 2 : 0) + (noteBatMany ? 1 : 0);
-    }, [noteSnParity, noteBatMany]);
-
     if (!bomb) return null;
 
+    const myRole: BombRole = bomb.myRole || 'sapper';
+    const isPlaying = room.status === 'playing';
+    const canOperateHardware = isPlaying && myRole === 'sapper';
     const defusedCount = bomb.modules.filter((m) => m.defused).length;
     const isExploded = bomb.outcome === 'exploded';
     const isAllDefused = bomb.outcome === 'defused';
+    const mathNotesList: BombMathNote[] = Object.values(bomb.mathNotes || {}).sort(
+      (a, b) => b.timestamp - a.timestamp
+    );
 
     const triggerHardwareAction = (modIdx: number, modId: string, actionId: string) => {
       if (!canOperateHardware) return;
@@ -760,11 +869,20 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       onAction(modId, actionId);
     };
 
-    const handleSend = (e: React.FormEvent) => {
+    const handleSendChat = (e: React.FormEvent) => {
       e.preventDefault();
       if (!chatText.trim()) return;
       onSendChat(chatText.trim());
       setChatText('');
+    };
+
+    const handleSubmitTaskAnswer = (moduleId: string, e: React.FormEvent) => {
+      e.preventDefault();
+      const val = (answerDrafts[moduleId] || '').trim();
+      if (!val) return;
+      soundEngine.playTick();
+      onSubmitMathNote(moduleId, val);
+      setOpenAnswerModId(null);
     };
 
     /** Reusable Squad Radio Chat Card */
@@ -782,14 +900,16 @@ export const BombDefusalView: React.FC<Props> = React.memo(
 
         <div
           className={`px-3 py-2.5 overflow-y-auto space-y-2 ${
-            compactHeight ? 'max-h-40 min-h-[100px]' : 'max-h-52 min-h-[120px]'
+            compactHeight ? 'max-h-40 min-h-[100px]' : 'max-h-56 min-h-[130px]'
           }`}
         >
           {room.messages.length === 0 ? (
             <p className="text-xs text-slate-400 italic leading-relaxed">
-              {isMultiplayerExpert
-                ? 'Спросите сапёров: серийный номер (S/N), число батареек, горящий индикатор и шифр сектора!'
-                : 'Передайте инструктору S/N, батарейки, индикатор и диктуйте шифр + ответ задачи!'}
+              {myRole === 'sapper'
+                ? 'Назовите S/N, батарейки, цвет лампы и шифр выбранного отсека!'
+                : myRole === 'instructor'
+                  ? 'Запросите у Сапёра корпус и шифр, а у Математиков — ответ задачи!'
+                  : 'Решите задачи и нажимайте «Написать ответ» — ответы попадут в рацию и на стол Инструктора!'}
             </p>
           ) : (
             room.messages.map((msg) => (
@@ -802,7 +922,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
         </div>
 
         <form
-          onSubmit={handleSend}
+          onSubmit={handleSendChat}
           className="p-2 border-t border-slate-800 bg-[#0D121B] flex items-center gap-2"
         >
           <input
@@ -811,9 +931,11 @@ export const BombDefusalView: React.FC<Props> = React.memo(
             onChange={(e) => setChatText(e.target.value)}
             maxLength={140}
             placeholder={
-              isMultiplayerExpert
-                ? 'Напр.: По VX и чётному S/N → режьте зелёный!'
-                : 'Напр.: S/N 7K4-B82, 2 бат., FRK; VX-418-K ответ 6'
+              myRole === 'sapper'
+                ? 'Напр.: S/N ...2 (чёт.), 3 бат., КРАСНЫЙ FRK, шифр BK-418-W'
+                : myRole === 'instructor'
+                  ? 'Напр.: В отсеке BK-418-W режьте зелёный провод!'
+                  : 'Сообщение команде...'
             }
             className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
           />
@@ -828,19 +950,411 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       </div>
     );
 
-    /** Physical KTANE Briefcase Bomb (Left 7 cols for Operators & Solo) */
+    /** Instructor's Manual Pencil Scratchpad (updates Table 1 highlights & Table 2 row) */
+    const renderInstructorScratchpad = () => (
+      <div className="rounded-xl bg-[#F6F1E3] text-stone-900 border-2 border-stone-800 p-3.5 space-y-2.5 shadow-lg">
+        <div className="flex items-center justify-between border-b border-stone-400 pb-1.5">
+          <div className="flex items-center gap-1.5 font-mono text-xs font-black uppercase text-stone-900">
+            <Pencil className="w-3.5 h-3.5 text-red-800" />
+            <span>БЛОКНОТ ИНСТРУКТОРА</span>
+          </div>
+          {(noteSnParity !== null || noteBatGroup !== null || noteIndicator !== null) && (
+            <button
+              type="button"
+              onClick={() => {
+                setNoteSnParity(null);
+                setNoteBatGroup(null);
+                setNoteIndicator(null);
+              }}
+              className="font-mono text-[10px] font-bold text-red-800 hover:underline cursor-pointer"
+            >
+              Стереть
+            </button>
+          )}
+        </div>
+
+        <p className="text-[11px] text-stone-700 leading-snug">
+          Отметьте данные корпуса со слов Сапёра — в Таблице 1 подсветятся нужные столбцы и строки.
+        </p>
+
+        {/* S/N Parity */}
+        <div className="space-y-1">
+          <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
+            Последняя цифра S/N (верхняя ось)
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'even', label: 'Чётная (0,2,4,6,8)' },
+                { id: 'odd', label: 'Нечётная (1,3,5,7,9)' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playTick();
+                  setNoteSnParity((prev) => (prev === opt.id ? null : opt.id));
+                }}
+                className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors ${
+                  noteSnParity === opt.id
+                    ? 'bg-stone-900 text-amber-300 border-stone-950'
+                    : 'bg-white text-stone-800 border-stone-500 hover:bg-stone-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Battery Bracket (1-2 vs 3-4) */}
+        <div className="space-y-1">
+          <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
+            Батарейки (правая ось)
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'low', label: '1–2 батарейки' },
+                { id: 'high', label: '3–4 батарейки' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playTick();
+                  setNoteBatGroup((prev) => (prev === opt.id ? null : opt.id));
+                }}
+                className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors ${
+                  noteBatGroup === opt.id
+                    ? 'bg-stone-900 text-amber-300 border-stone-950'
+                    : 'bg-white text-stone-800 border-stone-500 hover:bg-stone-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Colored Indicator Lamp */}
+        <div className="space-y-1">
+          <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
+            Цвет горящего индикатора (Табл. 2)
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {BOMB_INDICATOR_RULES.map((rule) => {
+              const lamp = INDICATOR_LAMP_STYLES[rule.color];
+              const active = noteIndicator === rule.code;
+              return (
+                <button
+                  key={rule.code}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playTick();
+                    setNoteIndicator((prev) => (prev === rule.code ? null : rule.code));
+                  }}
+                  className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors flex items-center justify-between gap-1 ${
+                    active
+                      ? 'bg-stone-900 text-amber-300 border-stone-950'
+                      : 'bg-white text-stone-900 border-stone-500 hover:bg-stone-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 truncate">
+                    <span className={`w-2.5 h-2.5 rounded-full border shrink-0 ${lamp.lightDot}`} />
+                    <span className="truncate">{rule.colorLabel}</span>
+                  </span>
+                  <span className="text-[10px] opacity-85 shrink-0">
+                    {rule.offset >= 0 ? `+${rule.offset}` : rule.offset}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+
+    /** Telemetry Box for Non-Sapper Roles (Clock, Progress, Strikes — ZERO bomb visuals) */
+    const renderTelemetryBox = () => (
+      <div className="rounded-xl bg-[#121822] border-2 border-slate-700 p-3.5 text-white space-y-3 shadow-lg">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="font-mono text-[10px] font-bold text-slate-400 uppercase">
+              ЗАРЯД {room.currentRound + 1}/{room.totalRounds}
+            </div>
+            <div className="font-mono text-sm font-black text-emerald-400">
+              ОБЕЗВРЕЖЕНО {defusedCount}/{bomb.modules.length}
+            </div>
+          </div>
+
+          <BombCountdownDisplay
+            status={room.status}
+            roundEndsAt={room.roundEndsAt}
+            pauseRemainingMs={room.pauseRemainingMs}
+            fallbackSec={room.settings.timePerRoundSec}
+            outcome={bomb.outcome}
+            compact
+          />
+        </div>
+
+        {/* Strikes & Masked Sector Lights */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {bomb.modules.map((mod, idx) => (
+              <span
+                key={mod.id}
+                title={`Отсек #${idx + 1}`}
+                className={`w-6 h-6 rounded border font-mono text-[11px] font-black flex items-center justify-center ${
+                  mod.defused
+                    ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-400'
+                }`}
+              >
+                {idx + 1}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {Array.from({ length: bomb.maxStrikes }).map((_, idx) => {
+              const usedStrike = idx >= bomb.strikesLeft;
+              return (
+                <span
+                  key={idx}
+                  className={`w-6 h-6 rounded border font-mono text-xs font-black flex items-center justify-center ${
+                    usedStrike
+                      ? 'bg-red-600 border-red-300 text-white'
+                      : 'bg-slate-950 border-slate-700 text-slate-600'
+                  }`}
+                >
+                  {usedStrike ? 'X' : '•'}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        {bomb.lastActionText && (
+          <div
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+              bomb.lastActionTone === 'success'
+                ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-200'
+                : bomb.lastActionTone === 'error'
+                  ? 'bg-red-950/75 border-red-500/60 text-red-200'
+                  : 'bg-slate-900 border-slate-700 text-slate-300'
+            }`}
+          >
+            {bomb.lastActionText}
+          </div>
+        )}
+      </div>
+    );
+
+    /** Live Answers Panel from Mathematicians (visible to Instructor) */
+    const renderMathNotesFeed = () => (
+      <div className="rounded-xl bg-[#0F172A] border border-sky-500/50 overflow-hidden shadow-lg">
+        <div className="px-3.5 py-2 border-b border-slate-800 bg-sky-950/50 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-mono font-black text-sky-200">
+            <Calculator className="w-3.5 h-3.5 text-sky-400" />
+            <span>ОТВЕТЫ МАТЕМАТИКОВ</span>
+          </div>
+          <span className="font-mono text-[10px] text-sky-300 font-bold">
+            {mathNotesList.length}/{bomb.modules.length}
+          </span>
+        </div>
+        <div className="p-2.5 space-y-1.5 max-h-40 overflow-y-auto">
+          {mathNotesList.length === 0 ? (
+            <p className="text-[11px] text-slate-400 italic px-1 py-1">
+              Пока нет записанных ответов. Когда Математики нажмут «Написать ответ», шифр и число появятся здесь.
+            </p>
+          ) : (
+            mathNotesList.map((note) => {
+              const mod = bomb.modules.find((m) => m.id === note.moduleId);
+              return (
+                <div
+                  key={note.moduleId}
+                  className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs ${
+                    mod?.defused
+                      ? 'bg-emerald-950/50 border-emerald-600/50 text-emerald-200 opacity-70'
+                      : 'bg-slate-900 border-slate-700 text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 font-mono text-[11px] font-black text-amber-300 shrink-0">
+                      {note.serialTag}
+                    </span>
+                    <span className="text-[11px] text-slate-400 truncate">
+                      {note.authorName}
+                    </span>
+                  </div>
+                  <span className="font-mono text-sm font-black text-sky-300 shrink-0">
+                    = {note.answer}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+
+    /** Task Clipboard with inline "Написать ответ" per task (for Mathematician & 2P Instructor+Math) */
+    const renderMathTasksBoard = (twoColumns: boolean) => (
+      <div className="rounded-2xl bg-[#FBF8F1] text-slate-900 border-2 border-slate-800 shadow-xl overflow-hidden">
+        <div className="px-4 py-3 bg-[#1E2532] text-white border-b-2 border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ClipboardList className="w-4 h-4 text-sky-400 shrink-0" />
+            <div>
+              <div className="text-xs sm:text-sm font-black tracking-wide uppercase">
+                ЗАДАНИЯ ПО ШИФРАМ ОТСЕКОВ
+              </div>
+              <div className="text-[11px] text-slate-300">
+                Решайте задачи и жмите «Написать ответ», чтобы передать ключ команде
+              </div>
+            </div>
+          </div>
+          <span className="font-mono text-xs font-black text-emerald-300 shrink-0">
+            Снято {defusedCount}/{bomb.modules.length}
+          </span>
+        </div>
+
+        <div
+          className={`p-3 gap-3 overflow-y-auto ${
+            twoColumns
+              ? 'grid grid-cols-1 md:grid-cols-2 max-h-[680px]'
+              : 'space-y-2.5 max-h-[380px]'
+          }`}
+        >
+          {bomb.modules.map((mod, idx) => {
+            const savedNote = bomb.mathNotes?.[mod.id];
+            const isInputOpen = openAnswerModId === mod.id;
+            const draftVal = answerDrafts[mod.id] ?? savedNote?.answer ?? '';
+
+            return (
+              <div
+                key={mod.id}
+                className={`rounded-xl border-2 p-3 transition-all flex flex-col justify-between gap-2.5 ${
+                  mod.defused
+                    ? 'bg-emerald-50 border-emerald-500/70 opacity-75'
+                    : savedNote
+                      ? 'bg-sky-50/70 border-sky-500/70'
+                      : 'bg-white border-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-2.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-xs sm:text-sm font-black tracking-wider shrink-0">
+                        {mod.serialTag}
+                      </span>
+                      <span className="text-[11px] font-mono font-bold text-slate-500">
+                        Отсек #{idx + 1}
+                      </span>
+                    </div>
+
+                    {mod.defused ? (
+                      <span className="text-[11px] font-mono font-black text-emerald-700 flex items-center gap-1 shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        СНЯТО
+                      </span>
+                    ) : savedNote ? (
+                      <span className="px-2 py-0.5 rounded bg-sky-600 text-white font-mono text-[11px] font-black shrink-0">
+                        Ответ: {savedNote.answer}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="text-sm text-slate-950 font-medium leading-relaxed">
+                    <MathText text={mod.mathPrompt} />
+                  </div>
+                </div>
+
+                {/* Inline "Написать ответ" Button & Form */}
+                {!mod.defused && isPlaying && (
+                  <div className="pt-2 border-t border-slate-200">
+                    {isInputOpen ? (
+                      <form
+                        onSubmit={(e) => handleSubmitTaskAnswer(mod.id, e)}
+                        className="flex items-center gap-1.5"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={draftVal}
+                          onChange={(e) =>
+                            setAnswerDrafts((prev) => ({ ...prev, [mod.id]: e.target.value }))
+                          }
+                          maxLength={24}
+                          placeholder="Введите число..."
+                          className="flex-1 min-w-0 rounded-lg bg-white border-2 border-sky-500 px-2.5 py-1.5 font-mono text-xs sm:text-sm font-bold text-slate-950 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!draftVal.trim()}
+                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          Отправить
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOpenAnswerModId(null)}
+                          className="px-2 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer shrink-0"
+                        >
+                          ✕
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500 truncate">
+                          {savedNote
+                            ? `Отправил(а): ${savedNote.authorName}`
+                            : 'Ответ ещё не записан'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playTick();
+                            setOpenAnswerModId(mod.id);
+                            if (savedNote && answerDrafts[mod.id] === undefined) {
+                              setAnswerDrafts((prev) => ({
+                                ...prev,
+                                [mod.id]: savedNote.answer,
+                              }));
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-sky-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5 text-amber-300" />
+                          <span>{savedNote ? 'Изменить ответ' : 'Написать ответ'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+    /** Physical KTANE Briefcase Bomb (EXCLUSIVELY for Sapper!) */
     const renderPhysicalBriefcaseBomb = () => {
       const casing = bomb.casing;
+      const indLamp = casing
+        ? INDICATOR_LAMP_STYLES[casing.indicatorColor] || INDICATOR_LAMP_STYLES.amber
+        : INDICATOR_LAMP_STYLES.amber;
 
       return (
         <div className="relative pt-7 px-3 sm:px-5">
           {/* Molded Steel Carrying Handle Centered Above Case */}
           <div className="absolute top-0 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none">
             <svg viewBox="0 0 210 38" className="w-44 sm:w-52 h-9 drop-shadow-md">
-              {/* Handle mounts */}
               <rect x="20" y="24" width="22" height="14" rx="2" fill="#475569" stroke="#1E293B" strokeWidth="2" />
               <rect x="168" y="24" width="22" height="14" rx="2" fill="#475569" stroke="#1E293B" strokeWidth="2" />
-              {/* Steel handle arch */}
               <path
                 d="M31 28 L31 13 Q31 4 42 4 L168 4 Q179 4 179 13 L179 28"
                 fill="none"
@@ -848,7 +1362,6 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                 strokeWidth="10"
                 strokeLinecap="round"
               />
-              {/* Rubber grip */}
               <rect x="64" y="0" width="82" height="11" rx="5" fill="#111827" stroke="#64748B" strokeWidth="1.5" />
               <line x1="78" y1="3" x2="78" y2="8" stroke="#475569" strokeWidth="2" />
               <line x1="92" y1="3" x2="92" y2="8" stroke="#475569" strokeWidth="2" />
@@ -858,7 +1371,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
             </svg>
           </div>
 
-          {/* Left External Explosive Charge Cylinder + Blasting Cables */}
+          {/* Left External Explosive Charge Cylinder */}
           <div
             aria-hidden="true"
             className="hidden sm:flex flex-col items-center justify-center gap-3 absolute left-0 top-16 bottom-12 w-5 z-0 pointer-events-none"
@@ -870,7 +1383,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
             </div>
           </div>
 
-          {/* Right External Explosive Charge Cylinder + Blasting Cables */}
+          {/* Right External Explosive Charge Cylinder */}
           <div
             aria-hidden="true"
             className="hidden sm:flex flex-col items-center justify-center gap-3 absolute right-0 top-16 bottom-12 w-5 z-0 pointer-events-none"
@@ -892,13 +1405,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                   : 'border-[#57657A] bg-gradient-to-b from-[#2E3643] via-[#222833] to-[#171C24]'
             }`}
           >
-            {/* Corner Industrial Hex Bolts */}
-            {[
-              'top-2 left-2',
-              'top-2 right-2',
-              'bottom-2 left-2',
-              'bottom-2 right-2',
-            ].map((pos) => (
+            {['top-2 left-2', 'top-2 right-2', 'bottom-2 left-2', 'bottom-2 right-2'].map((pos) => (
               <span
                 key={pos}
                 aria-hidden="true"
@@ -908,7 +1415,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               </span>
             ))}
 
-            {/* 1. DETONATOR BRIDGE (Hazard Stripe + 7-Segment LED Clock + Strike Lamps) */}
+            {/* 1. DETONATOR BRIDGE */}
             <div className="rounded-xl bg-[#0D1118] border-2 border-[#475569] overflow-hidden shadow-lg">
               <div
                 className="h-2.5 w-full"
@@ -980,7 +1487,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               </div>
             </div>
 
-            {/* 2. BOLTED EDGEWORK HARDWARE STRIP (S/N Plate + AA Battery Bay + Indicator Lamp + Seal) */}
+            {/* 2. BOLTED EDGEWORK HARDWARE STRIP (S/N Plate + AA Battery Bay + Colored Indicator Lamp + Seal) */}
             {casing && (
               <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {/* Riveted Serial Number Metal Plate */}
@@ -990,7 +1497,10 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-600" />
                   </div>
                   <div className="font-mono text-sm sm:text-base font-black tracking-[0.12em] text-slate-950 mt-0.5">
-                    {casing.serialNumber}
+                    {casing.serialNumber.slice(0, -1)}
+                    <span className="px-1 py-0.5 rounded bg-slate-900 text-amber-300 ml-0.5">
+                      {casing.serialNumber.slice(-1)}
+                    </span>
                   </div>
                 </div>
 
@@ -1026,15 +1536,19 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                   </div>
                 </div>
 
-                {/* Glowing Hardware Indicator Lamp */}
+                {/* Glowing COLORED Hardware Indicator Lamp */}
                 <div className="rounded-lg bg-[#0E131C] border-2 border-[#475569] px-2.5 py-2 flex flex-col justify-between">
                   <div className="text-[9px] font-mono font-bold text-slate-400 uppercase">
-                    ИНДИКАТОР
+                    ИНДИКАТОР ({casing.indicator})
                   </div>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className="w-3.5 h-3.5 rounded-full bg-amber-400 border border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.95)] shrink-0" />
-                    <span className="font-mono text-base font-black tracking-[0.18em] text-amber-200">
-                      {casing.indicator}
+                    <span
+                      className={`w-4 h-4 rounded-full border shrink-0 ${indLamp.dot} ${indLamp.glow}`}
+                    />
+                    <span
+                      className={`font-mono text-xs sm:text-sm font-black tracking-wide truncate ${indLamp.text}`}
+                    >
+                      {casing.indicatorColorLabel}
                     </span>
                   </div>
                 </div>
@@ -1061,7 +1575,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
               <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
                 <span>ОТСЕКИ БОМБЫ ({bomb.modules.length}) — НАЖМИТЕ ДЛЯ ДОСТУПА</span>
                 <span className="text-amber-300 font-black">
-                  ВЫБРАН: {activeModule?.serialTag}
+                  ШИФР: {activeModule?.serialTag}
                 </span>
               </div>
 
@@ -1120,7 +1634,7 @@ export const BombDefusalView: React.FC<Props> = React.memo(
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-700/80">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/70 font-mono text-xs font-black text-amber-300">
+                      <span className="px-2.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/70 font-mono text-xs sm:text-sm font-black text-amber-300">
                         {activeModule.serialTag}
                       </span>
                       <h3 className="text-sm sm:text-base font-extrabold text-white">
@@ -1173,113 +1687,78 @@ export const BombDefusalView: React.FC<Props> = React.memo(
       );
     };
 
-    /** Field Clipboard showing Cipher -> Math Task for Operators & Solo */
-    const renderTaskClipboard = () => (
-      <div className="rounded-2xl bg-[#FBF8F1] text-slate-900 border-2 border-slate-800 shadow-xl overflow-hidden">
-        {/* Metallic Clipboard Clamp Bar */}
-        <div className="px-4 py-3 bg-[#1E2532] text-white border-b-2 border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ClipboardList className="w-4 h-4 text-amber-400 shrink-0" />
-            <div>
-              <div className="text-xs sm:text-sm font-black tracking-wide uppercase">
-                ЛИСТ ЗАДАНИЙ САПЁРА
-              </div>
-              <div className="text-[11px] text-slate-300">
-                Решите задачу и продиктуйте инструктору шифр + ответ
-              </div>
-            </div>
-          </div>
-          <span className="font-mono text-xs font-black text-amber-300">
-            {defusedCount}/{bomb.modules.length}
-          </span>
-        </div>
+    const roleHeadline = (() => {
+      switch (myRole) {
+        case 'sapper':
+          return 'ВЫ — САПЁР! Бомба только у вас. Диктуйте S/N, батарейки, цвет лампы и шифр отсека — выполняйте приказы Инструктора!';
+        case 'instructor':
+          return 'ВЫ — ИНСТРУКТОР! Инструкция только у вас. Расшифруйте параграф § по 3 осям, учтите цвет лампы и командуйте Сапёру!';
+        case 'mathematician':
+          return 'ВЫ — МАТЕМАТИК! Решайте задачи по шифрам отсеков и нажимайте «Написать ответ» — Инструктор сразу увидит ключ!';
+        case 'instructor_math':
+          return 'ВЫ — ИНСТРУКТОР + МАТЕМАТИК! Решайте задачи справа, ищите параграф § по 3 осям слева и диктуйте действия Сапёру!';
+      }
+    })();
 
-        <div className="p-3 space-y-2.5 max-h-[520px] overflow-y-auto">
-          {bomb.modules.map((mod, idx) => {
-            const isSelected = idx === bomb.activeModuleIndex;
-            return (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => {
-                  soundEngine.playTick();
-                  onSelectModule(idx);
-                }}
-                className={`w-full text-left rounded-xl border-2 p-3 transition-all cursor-pointer ${
-                  mod.defused
-                    ? 'bg-emerald-50 border-emerald-500/70 opacity-75'
-                    : isSelected
-                      ? 'bg-amber-50 border-amber-500 shadow-sm'
-                      : 'bg-white border-slate-300 hover:border-slate-600'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-xs font-black tracking-wider shrink-0">
-                      {mod.serialTag}
-                    </span>
-                    <span className="text-xs font-extrabold text-slate-700 truncate">
-                      {mod.title}
-                    </span>
-                  </div>
-                  {mod.defused ? (
-                    <span className="text-[11px] font-mono font-black text-emerald-700 flex items-center gap-1 shrink-0">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      СНЯТО
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-mono font-bold text-slate-500 shrink-0">
-                      #{idx + 1}
-                    </span>
-                  )}
-                </div>
-
-                <div className="text-sm text-slate-950 font-medium leading-relaxed">
-                  <MathText text={mod.mathPrompt} />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
+    const roleChipStyle = (role?: BombRole) => {
+      switch (role) {
+        case 'sapper':
+          return 'bg-red-950/75 border-red-500/70 text-red-200';
+        case 'instructor':
+          return 'bg-amber-950/75 border-amber-500/70 text-amber-200';
+        case 'mathematician':
+          return 'bg-sky-950/75 border-sky-500/70 text-sky-200';
+        case 'instructor_math':
+          return 'bg-violet-950/75 border-violet-500/70 text-violet-200';
+        default:
+          return 'bg-slate-800/90 border-slate-700 text-slate-200';
+      }
+    };
 
     return (
       <div className="space-y-4">
-        {/* TOP SQUAD & ROLE BAR (Compact, scoreless, zero static clutter) */}
+        {/* TOP SQUAD & ROLE BAR + BRIEFING BUTTON */}
         <div className="rounded-xl bg-[#111722] border border-slate-700 px-4 py-2.5 text-white flex flex-wrap items-center justify-between gap-3 shadow-md">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {isMultiplayerExpert ? (
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {myRole === 'instructor' || myRole === 'instructor_math' ? (
               <BookOpen className="w-5 h-5 text-amber-400 shrink-0" />
+            ) : myRole === 'mathematician' ? (
+              <Calculator className="w-5 h-5 text-sky-400 shrink-0" />
             ) : (
               <ShieldAlert className="w-5 h-5 text-red-400 shrink-0" />
             )}
             <div className="text-xs sm:text-sm font-extrabold text-white leading-snug">
-              {isSolo
-                ? 'Одиночное разминирование: корпус бомбы, лист заданий и печатное руководство KTANE'
-                : isMultiplayerExpert
-                  ? 'ВЫ — ИНСТРУКТОР! Бомбу видят только сапёры. Запросите S/N, батарейки, индикатор и шифры отсеков.'
-                  : `Вы — сапёр! Инструкция только у ${expertPlayer?.name ?? 'Инструктора'}. Сообщите S/N, батарейки, индикатор и диктуйте шифр + ответ!`}
+              {roleHeadline}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playTick();
+                setShowBriefing(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer shrink-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Инструктаж</span>
+            </button>
+
             {room.players.map((p) => {
-              const pIsExpert = p.id === bomb.bombExpertId;
+              const pRole = bomb.roles?.[p.id];
               return (
                 <div
                   key={p.id}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold ${
-                    pIsExpert
-                      ? 'bg-amber-950/75 border-amber-500/70 text-amber-200'
-                      : 'bg-slate-800/90 border-slate-700 text-slate-200'
-                  }`}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold ${roleChipStyle(
+                    pRole
+                  )}`}
                 >
                   <AnimalAvatar animal={p.animal} size="xs" mood="idle" />
-                  <span className="max-w-[96px] truncate">{p.name}</span>
+                  <span className="max-w-[90px] truncate">{p.name}</span>
                   {p.isHost && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
-                  <span className="font-mono text-[10px] opacity-80">
-                    {pIsExpert ? 'Инструктор' : 'Сапёр'}
+                  <span className="font-mono text-[10px] opacity-90">
+                    {pRole ? ROLE_SHORT_LABEL[pRole] : 'Отряд'}
                   </span>
                 </div>
               );
@@ -1287,278 +1766,205 @@ export const BombDefusalView: React.FC<Props> = React.memo(
           </div>
         </div>
 
-        {/* ===================================================================== */}
-        {/* ROLE-SPLIT WORKSPACE:                                                 */}
-        {/*   A) Multiplayer Instructor -> 8-col KTANE Manual + 4-col Desk/Notes  */}
-        {/*   B) Operators & Solo       -> 7-col Briefcase Bomb + 5-col Clipboard */}
-        {/* ===================================================================== */}
-        {isMultiplayerExpert ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* LEFT 8 COLS: KTANE PRINTED FIELD MANUAL BINDER */}
-            <div className="lg:col-span-8">
-              <KtaneManualBinder
-                routingTable={bomb.routingTable}
-                manual={bomb.manual}
-                highlightedColumn={highlightedColumn}
-                notedIndicator={noteIndicator}
-              />
-            </div>
+        {/* ========================================================================== */}
+        {/* 4 STRICTLY ASYMMETRIC ROLE WORKSPACES (ZERO DATA LEAK!)                    */}
+        {/* ========================================================================== */}
 
-            {/* RIGHT 4 COLS: INSTRUCTOR RADIO DESK (Clock, Sector LEDs, Pencil Notes, Chat) */}
+        {/* 1) SAPPER WORKSPACE: Bomb ONLY + Comms & Radio Chat (NO tasks, NO manual!) */}
+        {myRole === 'sapper' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-8">{renderPhysicalBriefcaseBomb()}</div>
             <div className="lg:col-span-4 space-y-4">
-              {/* Live Bomb Telemetry Box (NO bomb visuals, NO ciphers leaked!) */}
-              <div className="rounded-xl bg-[#121822] border-2 border-slate-700 p-3.5 text-white space-y-3 shadow-lg">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-[10px] font-bold text-slate-400 uppercase">
-                      ЗАРЯД {room.currentRound + 1}/{room.totalRounds}
-                    </div>
-                    <div className="font-mono text-sm font-black text-emerald-400">
-                      СНЯТО {defusedCount}/{bomb.modules.length}
-                    </div>
+              {/* Sapper Voice-Callout Quick Card */}
+              {bomb.casing && (
+                <div className="rounded-xl bg-[#121822] border-2 border-slate-700 p-4 text-white space-y-3 shadow-lg">
+                  <div className="font-mono text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                    <Bomb className="w-4 h-4 text-red-400" />
+                    <span>ПРОДИКТУЙТЕ КОМАНДЕ</span>
                   </div>
-
-                  <BombCountdownDisplay
-                    status={room.status}
-                    roundEndsAt={room.roundEndsAt}
-                    pauseRemainingMs={room.pauseRemainingMs}
-                    fallbackSec={room.settings.timePerRoundSec}
-                    outcome={bomb.outcome}
-                    compact
-                  />
-                </div>
-
-                {/* Strikes & Masked Sector Status Lights */}
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {bomb.modules.map((mod, idx) => (
-                      <span
-                        key={mod.id}
-                        title={`Отсек #${idx + 1}`}
-                        className={`w-6 h-6 rounded border font-mono text-[11px] font-black flex items-center justify-center ${
-                          mod.defused
-                            ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
-                            : 'bg-slate-900 border-slate-700 text-slate-400'
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {Array.from({ length: bomb.maxStrikes }).map((_, idx) => {
-                      const usedStrike = idx >= bomb.strikesLeft;
-                      return (
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg bg-slate-900 border border-slate-700 p-2.5">
+                      <div className="font-mono text-[9px] text-slate-400 uppercase">Серийный №</div>
+                      <div className="font-mono text-sm font-black text-white mt-0.5">
+                        {bomb.casing.serialNumber}
+                      </div>
+                      <div className="text-[10px] text-amber-300 font-bold mt-0.5">
+                        Посл. цифра: {bomb.casing.serialLastDigitEven ? 'Чётная' : 'Нечётная'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-900 border border-slate-700 p-2.5">
+                      <div className="font-mono text-[9px] text-slate-400 uppercase">Батарейки</div>
+                      <div className="font-mono text-sm font-black text-amber-300 mt-0.5">
+                        {bomb.casing.batteries} шт.
+                      </div>
+                      <div className="text-[10px] text-slate-300 mt-0.5">
+                        Группа: {bomb.casing.batteries <= 2 ? '1–2 бат.' : '3–4 бат.'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-900 border border-slate-700 p-2.5">
+                      <div className="font-mono text-[9px] text-slate-400 uppercase">Индикатор</div>
+                      <div className="font-mono text-xs font-black text-white mt-0.5 flex items-center gap-1.5">
                         <span
-                          key={idx}
-                          className={`w-6 h-6 rounded border font-mono text-xs font-black flex items-center justify-center ${
-                            usedStrike
-                              ? 'bg-red-600 border-red-300 text-white'
-                              : 'bg-slate-950 border-slate-700 text-slate-600'
+                          className={`w-2.5 h-2.5 rounded-full ${
+                            INDICATOR_LAMP_STYLES[bomb.casing.indicatorColor].dot
                           }`}
-                        >
-                          {usedStrike ? 'X' : '•'}
-                        </span>
-                      );
-                    })}
+                        />
+                        <span>{bomb.casing.indicatorColorLabel}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                        Код: {bomb.casing.indicator}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-amber-950/40 border border-amber-500/60 p-2.5">
+                      <div className="font-mono text-[9px] text-amber-300 uppercase">
+                        Текущий шифр
+                      </div>
+                      <div className="font-mono text-sm font-black text-amber-300 mt-0.5">
+                        {activeModule?.serialTag || '—'}
+                      </div>
+                      <div className="text-[10px] text-slate-300 truncate mt-0.5">
+                        {activeModule?.title || ''}
+                      </div>
+                    </div>
                   </div>
-                </div>
-
-                {bomb.lastActionText && (
-                  <div
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
-                      bomb.lastActionTone === 'success'
-                        ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-200'
-                        : bomb.lastActionTone === 'error'
-                          ? 'bg-red-950/75 border-red-500/60 text-red-200'
-                          : 'bg-slate-900 border-slate-700 text-slate-300'
-                    }`}
-                  >
-                    {bomb.lastActionText}
-                  </div>
-                )}
-              </div>
-
-              {/* Instructor Pencil Scratchpad (Manually records what Operators report!) */}
-              <div className="rounded-xl bg-[#F6F1E3] text-stone-900 border-2 border-stone-800 p-3.5 space-y-3 shadow-lg">
-                <div className="flex items-center justify-between border-b border-stone-400 pb-2">
-                  <div className="flex items-center gap-1.5 font-mono text-xs font-black uppercase text-stone-900">
-                    <Pencil className="w-3.5 h-3.5 text-red-800" />
-                    <span>БЛОКНОТ ИНСТРУКТОРА</span>
-                  </div>
-                  {(noteSnParity !== null || noteBatMany !== null || noteIndicator !== null) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNoteSnParity(null);
-                        setNoteBatMany(null);
-                        setNoteIndicator(null);
-                      }}
-                      className="font-mono text-[10px] font-bold text-red-800 hover:underline cursor-pointer"
-                    >
-                      Стереть
-                    </button>
-                  )}
-                </div>
-
-                <p className="text-[11px] text-stone-700 leading-snug">
-                  Отмечайте данные корпуса со слов сапёров — нужный столбец подсветится в Таблице 1.
-                </p>
-
-                {/* S/N Parity Note */}
-                <div className="space-y-1">
-                  <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
-                    Последняя цифра S/N
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { id: 'even', label: 'Чётная (0,2,4,6,8)' },
-                        { id: 'odd', label: 'Нечётная (1,3,5,7,9)' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playTick();
-                          setNoteSnParity((prev) => (prev === opt.id ? null : opt.id));
-                        }}
-                        className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors ${
-                          noteSnParity === opt.id
-                            ? 'bg-stone-900 text-amber-300 border-stone-950'
-                            : 'bg-white text-stone-800 border-stone-500 hover:bg-stone-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Battery Count Note */}
-                <div className="space-y-1">
-                  <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
-                    Количество батареек
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { many: false, label: '1 батарейка' },
-                        { many: true, label: '2 и больше (≥ 2)' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={String(opt.many)}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playTick();
-                          setNoteBatMany((prev) => (prev === opt.many ? null : opt.many));
-                        }}
-                        className={`px-2 py-1.5 border font-mono text-[11px] font-black cursor-pointer transition-colors ${
-                          noteBatMany === opt.many
-                            ? 'bg-stone-900 text-amber-300 border-stone-950'
-                            : 'bg-white text-stone-800 border-stone-500 hover:bg-stone-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Indicator Lamp Note */}
-                <div className="space-y-1">
-                  <div className="font-mono text-[10px] font-black text-stone-600 uppercase">
-                    Горящий индикатор
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {BOMB_INDICATOR_RULES.map((rule) => (
-                      <button
-                        key={rule.code}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playTick();
-                          setNoteIndicator((prev) => (prev === rule.code ? null : rule.code));
-                        }}
-                        className={`px-1.5 py-1.5 border font-mono text-xs font-black cursor-pointer transition-colors ${
-                          noteIndicator === rule.code
-                            ? 'bg-red-800 text-white border-red-950'
-                            : 'bg-white text-stone-900 border-stone-500 hover:bg-stone-200'
-                        }`}
-                      >
-                        <div>{rule.code}</div>
-                        <div className="text-[10px] opacity-80">
-                          {rule.offset >= 0 ? `+${rule.offset}` : rule.offset}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Squad Radio Chat */}
-              {renderRadioChat(true)}
-            </div>
-          </div>
-        ) : (
-          /* OPERATORS & SOLO LAYOUT: LEFT 7 COLS = PHYSICAL BRIEFCASE BOMB, RIGHT 5 COLS = CLIPBOARD / SOLO MANUAL + CHAT */
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-7">{renderPhysicalBriefcaseBomb()}</div>
-
-            <div className="lg:col-span-5 space-y-4">
-              {isSolo && (
-                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#111722] border border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playTick();
-                      setSoloSheetTab('tasks');
-                    }}
-                    className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      soloSheetTab === 'tasks'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>Лист заданий</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playTick();
-                      setSoloSheetTab('manual');
-                    }}
-                    className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      soloSheetTab === 'manual'
-                        ? 'bg-[#F6F1E3] text-stone-950'
-                        : 'text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    <BookOpen className="w-4 h-4" />
-                    <span>Инструкция KTANE</span>
-                  </button>
                 </div>
               )}
 
-              {!isSolo || soloSheetTab === 'tasks' ? (
-                renderTaskClipboard()
-              ) : (
-                <KtaneManualBinder
-                  routingTable={bomb.routingTable}
-                  manual={bomb.manual}
-                  highlightedColumn={null}
-                  notedIndicator={null}
-                  compact
-                />
-              )}
-
-              {!isSolo && renderRadioChat(true)}
+              {renderRadioChat(false)}
             </div>
           </div>
         )}
+
+        {/* 2) INSTRUCTOR WORKSPACE (3+ players): Manual ONLY + Desk/Notes/MathFeed/Chat */}
+        {myRole === 'instructor' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-8">
+              <KtaneManualBinder
+                codonTable={bomb.codonTable}
+                manual={bomb.manual}
+                noteSnParity={noteSnParity}
+                noteBatGroup={noteBatGroup}
+                notedIndicator={noteIndicator}
+              />
+            </div>
+            <div className="lg:col-span-4 space-y-4">
+              {renderTelemetryBox()}
+              {renderMathNotesFeed()}
+              {renderInstructorScratchpad()}
+              {renderRadioChat(true)}
+            </div>
+          </div>
+        )}
+
+        {/* 3) MATHEMATICIAN WORKSPACE (3+ players): Progress + Tasks with "Написать ответ" + Radio */}
+        {myRole === 'mathematician' && (
+          <div className="space-y-4">
+            {/* Compact Progress & Countdown Banner */}
+            <div className="rounded-xl bg-[#121822] border-2 border-slate-700 px-4 py-3 text-white flex flex-wrap items-center justify-between gap-4 shadow-lg">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-sky-950 border-2 border-sky-400/70 flex items-center justify-center shrink-0">
+                  <Calculator className="w-5 h-5 text-sky-300" />
+                </div>
+                <div>
+                  <div className="font-mono text-[11px] font-bold text-slate-400 uppercase">
+                    ПРОГРЕСС ОТРЯДА · ЗАРЯД {room.currentRound + 1}/{room.totalRounds}
+                  </div>
+                  <div className="text-base sm:text-lg font-black text-emerald-400">
+                    Обезврежено отсеков: {defusedCount} из {bomb.modules.length}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4">
+                <BombCountdownDisplay
+                  status={room.status}
+                  roundEndsAt={room.roundEndsAt}
+                  pauseRemainingMs={room.pauseRemainingMs}
+                  fallbackSec={room.settings.timePerRoundSec}
+                  outcome={bomb.outcome}
+                  compact
+                />
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: bomb.maxStrikes }).map((_, idx) => {
+                    const usedStrike = idx >= bomb.strikesLeft;
+                    return (
+                      <span
+                        key={idx}
+                        className={`w-6 h-6 rounded border font-mono text-xs font-black flex items-center justify-center ${
+                          usedStrike
+                            ? 'bg-red-600 border-red-300 text-white'
+                            : 'bg-slate-950 border-slate-700 text-slate-600'
+                        }`}
+                      >
+                        {usedStrike ? 'X' : '•'}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {bomb.lastActionText && (
+              <div
+                className={`rounded-xl border px-4 py-2 text-xs font-bold flex items-center gap-2 ${
+                  bomb.lastActionTone === 'success'
+                    ? 'bg-emerald-950/80 border-emerald-500/70 text-emerald-200'
+                    : bomb.lastActionTone === 'error'
+                      ? 'bg-red-950/80 border-red-500/70 text-red-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                }`}
+              >
+                {bomb.lastActionTone === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+                )}
+                <span>{bomb.lastActionText}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-8">{renderMathTasksBoard(true)}</div>
+              <div className="lg:col-span-4 space-y-4">
+                {renderMathNotesFeed()}
+                {renderRadioChat(false)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 4) 2-PLAYER HYBRID WORKSPACE (INSTRUCTOR + MATHEMATICIAN): Manual Left + Tasks & Scratchpad Right */}
+        {myRole === 'instructor_math' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7">
+              <KtaneManualBinder
+                codonTable={bomb.codonTable}
+                manual={bomb.manual}
+                noteSnParity={noteSnParity}
+                noteBatGroup={noteBatGroup}
+                notedIndicator={noteIndicator}
+                compact
+              />
+            </div>
+            <div className="lg:col-span-5 space-y-4">
+              {renderTelemetryBox()}
+              {renderMathTasksBoard(false)}
+              {renderInstructorScratchpad()}
+              {renderRadioChat(true)}
+            </div>
+          </div>
+        )}
+
+        {/* Animated Role Briefing Modal */}
+        <BombBriefingModal
+          open={showBriefing}
+          myRole={myRole}
+          players={room.players}
+          roles={bomb.roles || {}}
+          meId={me?.id}
+          sectorsCount={bomb.modules.length}
+          onClose={() => setShowBriefing(false)}
+        />
       </div>
     );
   }

@@ -185,6 +185,19 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-[1320px] w-full mx-auto px-3 sm:px-6 py-5 space-y-4">
+        {error && (
+          <div className="rounded-xl bg-red-50 border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-800 flex items-center justify-between gap-3 shadow-xs">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              className="text-xs font-bold text-red-700 hover:underline cursor-pointer shrink-0"
+            >
+              Скрыть
+            </button>
+          </div>
+        )}
+
         <HostControlsBar
           room={room}
           isHost={isHost}
@@ -340,6 +353,9 @@ export default function App() {
                   onSelectModule={(index) => send('bomb:select_module', { index })}
                   onAction={(moduleId, actionId) =>
                     send('bomb:action', { moduleId, actionId })
+                  }
+                  onSubmitMathNote={(moduleId, answer) =>
+                    send('bomb:submit_math_note', { moduleId, answer })
                   }
                   onSendChat={(text) => send('chat:send', { text })}
                 />

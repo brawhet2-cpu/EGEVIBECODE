@@ -1,11 +1,12 @@
 import {
   BombActionOption,
   BombCasingInfo,
+  BombCodonGroup,
   BombIndicatorCode,
+  BombIndicatorColor,
   BombManualRule,
   BombManualSection,
   BombModuleType,
-  BombRoutingRow,
 } from './types';
 import {
   BOMB_MATH_TASK_BANK,
@@ -16,9 +17,9 @@ import {
 export interface BombModuleTemplate {
   id: string;
   type: BombModuleType;
-  /** Permanent manual paragraph number e.g. "§ 14" (Instructor finds it via Master Routing Table!) */
+  /** Permanent manual paragraph number e.g. "§ 14" (Instructor finds it via 3-Axis Codon Matrix!) */
   paragraphCode: string;
-  /** Runtime complex ordnance cipher e.g. "VX-418-K" (populated per bomb round) */
+  /** Runtime 3-axis ordnance cipher XY-AAA-H e.g. "BK-418-W" (populated per bomb round) */
   serialTag: string;
   title: string;
   mathPrompt: string;
@@ -30,45 +31,114 @@ export interface BombModuleTemplate {
 }
 
 /**
- * Cryptic 2-letter ordnance prefixes (non-obvious on purpose, KTANE-style!)
- * Displayed as part of the complex sector cipher (e.g. VX-418-K) and as rows in Table 1.
+ * 3-Axis Amino-Acid / Genetic-Codon Decoding Matrix Axes for Cipher XY-AAA-H:
+ * - Left Axis (4 major groups): 1st letter X
+ * - Top Axis (4 columns): 2nd letter Y × S/N last-digit parity
+ * - Right Axis (4 sub-rows inside every group): trailing letter H × Batteries bracket (1–2 vs 3–4)
  */
-export const BOMB_SECTOR_PREFIX_LEGEND: Record<BombModuleType, { prefix: string; name: string }> = {
-  wires: { prefix: 'VX', name: 'Провода' },
-  button: { prefix: 'KR', name: 'Кнопки' },
-  switches: { prefix: 'DZ', name: 'Тумблеры' },
-  dial: { prefix: 'QM', name: 'Вентиль' },
-  symbols: { prefix: 'LT', name: 'Символы' },
-  keypad: { prefix: 'BX', name: 'Кодовый блок' },
-  sliders: { prefix: 'HN', name: 'Ползунки' },
-  fuse: { prefix: 'GP', name: 'Предохранители' },
-  frequency: { prefix: 'RF', name: 'Частота' },
-  valve: { prefix: 'CL', name: 'Клапаны' },
-};
+export const BOMB_X_BANDS = [
+  { index: 0 as const, label: 'A–F', letters: 'ABCDEF' },
+  { index: 1 as const, label: 'G–M', letters: 'GHIJKLM' },
+  { index: 2 as const, label: 'N–S', letters: 'NOPQRS' },
+  { index: 3 as const, label: 'T–Z', letters: 'TUVWXYZ' },
+] as const;
+
+export const BOMB_Y_HALVES = [
+  { index: 0 as const, label: 'A–M', letters: 'ABCDEFGHIJKLM' },
+  { index: 1 as const, label: 'N–Z', letters: 'NOPQRSTUVWXYZ' },
+] as const;
+
+export const BOMB_H_HALVES = [
+  { index: 0 as const, label: 'A–M', letters: 'ABCDEFGHIJKLM' },
+  { index: 1 as const, label: 'N–Z', letters: 'NOPQRSTUVWXYZ' },
+] as const;
+
+export const BOMB_TOP_COLUMNS = [
+  { index: 0 as const, yLabel: 'Y: A–M', snLabel: 'Чёт. S/N', snEven: true, yHalf: 0 as const },
+  { index: 1 as const, yLabel: 'Y: N–Z', snLabel: 'Чёт. S/N', snEven: true, yHalf: 1 as const },
+  { index: 2 as const, yLabel: 'Y: A–M', snLabel: 'Неч. S/N', snEven: false, yHalf: 0 as const },
+  { index: 3 as const, yLabel: 'Y: N–Z', snLabel: 'Неч. S/N', snEven: false, yHalf: 1 as const },
+] as const;
+
+export const BOMB_RIGHT_SUBROWS = [
+  { index: 0 as const, hLabel: 'H: A–M', batLabel: '1–2 бат.', highBat: false, hHalf: 0 as const },
+  { index: 1 as const, hLabel: 'H: N–Z', batLabel: '1–2 бат.', highBat: false, hHalf: 1 as const },
+  { index: 2 as const, hLabel: 'H: A–M', batLabel: '3–4 бат.', highBat: true, hHalf: 0 as const },
+  { index: 3 as const, hLabel: 'H: N–Z', batLabel: '3–4 бат.', highBat: true, hHalf: 1 as const },
+] as const;
 
 export const BOMB_INDICATOR_RULES: Array<{
   code: BombIndicatorCode;
+  color: BombIndicatorColor;
+  colorLabel: string;
   offset: number;
   label: string;
   formulaText: string;
 }> = [
-  { code: 'SIG', offset: 0, label: 'Индикатор SIG', formulaText: 'Без поправки (Ответ + 0)' },
-  { code: 'CAR', offset: 1, label: 'Индикатор CAR', formulaText: 'Прибавить +1 (Ответ + 1)' },
-  { code: 'FRK', offset: -1, label: 'Индикатор FRK', formulaText: 'Вычесть −1 (Ответ − 1)' },
-  { code: 'BOB', offset: 2, label: 'Индикатор BOB', formulaText: 'Прибавить +2 (Ответ + 2)' },
+  {
+    code: 'SIG',
+    color: 'emerald',
+    colorLabel: 'ЗЕЛЁНЫЙ',
+    offset: 0,
+    label: 'ЗЕЛЁНЫЙ (SIG)',
+    formulaText: 'Без поправки (Ответ + 0)',
+  },
+  {
+    code: 'CAR',
+    color: 'blue',
+    colorLabel: 'СИНИЙ',
+    offset: 1,
+    label: 'СИНИЙ (CAR)',
+    formulaText: 'Прибавить +1 (Ответ + 1)',
+  },
+  {
+    code: 'FRK',
+    color: 'red',
+    colorLabel: 'КРАСНЫЙ',
+    offset: -1,
+    label: 'КРАСНЫЙ (FRK)',
+    formulaText: 'Вычесть −1 (Ответ − 1)',
+  },
+  {
+    code: 'BOB',
+    color: 'amber',
+    colorLabel: 'ЖЁЛТЫЙ',
+    offset: 2,
+    label: 'ЖЁЛТЫЙ (BOB)',
+    formulaText: 'Прибавить +2 (Ответ + 2)',
+  },
 ];
 
-export const BOMB_ROUTING_COLUMNS = [
-  'Чётный S/N · 1 бат.',
-  'Чётный S/N · ≥ 2 бат.',
-  'Нечётный S/N · 1 бат.',
-  'Нечётный S/N · ≥ 2 бат.',
-] as const;
+export function getXBandIndex(ch: string): 0 | 1 | 2 | 3 {
+  const up = (ch || 'A').toUpperCase();
+  if (up <= 'F') return 0;
+  if (up <= 'M') return 1;
+  if (up <= 'S') return 2;
+  return 3;
+}
 
-export function getCasingColumnIndex(casing: BombCasingInfo): 0 | 1 | 2 | 3 {
-  const manyBat = casing.batteries >= 2 ? 1 : 0;
-  const oddSn = casing.serialLastDigitEven ? 0 : 2;
-  return (oddSn + manyBat) as 0 | 1 | 2 | 3;
+export function getHalfIndex(ch: string): 0 | 1 {
+  const up = (ch || 'A').toUpperCase();
+  return up <= 'M' ? 0 : 1;
+}
+
+export function getCodonCoordinates(
+  serialTag: string,
+  casing: BombCasingInfo
+): { xBand: 0 | 1 | 2 | 3; topCol: 0 | 1 | 2 | 3; rightSubRow: 0 | 1 | 2 | 3 } {
+  const clean = serialTag.trim().toUpperCase();
+  const xChar = clean[0] || 'A';
+  const yChar = clean[1] || 'A';
+  const hChar = clean[clean.length - 1] || 'A';
+
+  const xBand = getXBandIndex(xChar);
+  const yHalf = getHalfIndex(yChar);
+  const hHalf = getHalfIndex(hChar);
+
+  const topCol = ((casing.serialLastDigitEven ? 0 : 2) + yHalf) as 0 | 1 | 2 | 3;
+  const rightSubRow = ((casing.batteries <= 2 ? 0 : 2) + hHalf) as 0 | 1 | 2 | 3;
+
+  return { xBand, topCol, rightSubRow };
 }
 
 export function getIndicatorOffset(indicator: BombIndicatorCode): number {
@@ -588,7 +658,6 @@ const SEAL_POOL: Array<{ color: BombCasingInfo['sealColor']; label: string }> = 
 ];
 
 const SERIAL_LETTERS = 'ABCDEFGHKMNPRSTVWXZ';
-const SUFFIX_LETTERS = 'ABCDFGHKMNPQRSTVXZ';
 
 export function generateBombCasing(): BombCasingInfo {
   const l1 = SERIAL_LETTERS[Math.floor(Math.random() * SERIAL_LETTERS.length)];
@@ -600,15 +669,17 @@ export function generateBombCasing(): BombCasingInfo {
   const serialNumber = `${d1}${l1}${d2}-${l2}${d3}${lastDigit}`;
 
   const batteries = 1 + Math.floor(Math.random() * 4); // 1..4
-  const indicators: BombIndicatorCode[] = ['SIG', 'CAR', 'FRK', 'BOB'];
-  const indicator = indicators[Math.floor(Math.random() * indicators.length)];
+  const indRule =
+    BOMB_INDICATOR_RULES[Math.floor(Math.random() * BOMB_INDICATOR_RULES.length)];
   const seal = SEAL_POOL[Math.floor(Math.random() * SEAL_POOL.length)];
 
   return {
     serialNumber,
     serialLastDigitEven: lastDigit % 2 === 0,
     batteries,
-    indicator,
+    indicator: indRule.code,
+    indicatorColor: indRule.color,
+    indicatorColorLabel: indRule.colorLabel,
     sealColor: seal.color,
     sealLabel: seal.label,
   };
@@ -754,8 +825,9 @@ function pickDiverseUnusedBombTasks(
 
 /**
  * Generates a diverse set of bomb sectors for a round (mixing up to 10 unique compartment types).
- * Assigns each sector a fresh, non-repeating ЕГЭ math task, a randomized correct hardware action,
- * fresh keypad PINs, a fresh complex cipher (e.g. "VX-418-K"), and dynamically synchronized manualRules!
+ * Assigns each sector a unique 3-axis coordinate triple (xBand, yHalf, hHalf) out of 16 reachable
+ * Amino-Acid Matrix cells so there are ZERO collisions and NO fixed type-to-prefix mapping!
+ * Cipher format: XY-AAA-H (e.g. BK-418-W).
  */
 export function selectBombModulesForRound(
   requestedCount = 0,
@@ -769,6 +841,18 @@ export function selectBombModulesForRound(
 
   const typesOrder = shufflePick(ALL_BOMB_MODULE_TYPES);
   const freshTasks = pickDiverseUnusedBombTasks(targetCount, usedMathTaskIds);
+
+  // Build all 16 unique (xBand, yHalf, hHalf) coordinate slots and shuffle them
+  const coordSlots: Array<{ xBand: 0 | 1 | 2 | 3; yHalf: 0 | 1; hHalf: 0 | 1 }> = [];
+  for (const xb of [0, 1, 2, 3] as const) {
+    for (const yh of [0, 1] as const) {
+      for (const hh of [0, 1] as const) {
+        coordSlots.push({ xBand: xb, yHalf: yh, hHalf: hh });
+      }
+    }
+  }
+  const pickedCoords = shufflePick(coordSlots);
+
   const chosen: BombModuleTemplate[] = [];
 
   for (const t of typesOrder) {
@@ -780,12 +864,18 @@ export function selectBombModulesForRound(
     const pool = fresh.length > 0 ? fresh : candidates;
     const pick = shufflePick(pool)[0];
     const task = freshTasks[chosen.length];
+    const coord = pickedCoords[chosen.length];
 
-    if (pick && task) {
+    if (pick && task && coord) {
       usedTemplateIds?.add(pick.id);
-      const prefix = BOMB_SECTOR_PREFIX_LEGEND[t].prefix;
+      const xLetters = BOMB_X_BANDS[coord.xBand].letters;
+      const yLetters = BOMB_Y_HALVES[coord.yHalf].letters;
+      const hLetters = BOMB_H_HALVES[coord.hHalf].letters;
+
+      const xChar = xLetters[Math.floor(Math.random() * xLetters.length)];
+      const yChar = yLetters[Math.floor(Math.random() * yLetters.length)];
       const num = 100 + Math.floor(Math.random() * 899);
-      const suffix = SUFFIX_LETTERS[Math.floor(Math.random() * SUFFIX_LETTERS.length)];
+      const hChar = hLetters[Math.floor(Math.random() * hLetters.length)];
 
       // Fresh randomized PINs for keypad sectors, standard physical hardware actions for others
       const actions = t === 'keypad' ? generateFreshKeypadActions() : pick.actions;
@@ -800,7 +890,7 @@ export function selectBombModulesForRound(
 
       chosen.push({
         ...pick,
-        serialTag: `${prefix}-${num}-${suffix}`,
+        serialTag: `${xChar}${yChar}-${num}-${hChar}`,
         mathPrompt: task.prompt,
         answerKey: String(task.answer),
         correctActionId: correctAction.id,
@@ -815,56 +905,66 @@ export function selectBombModulesForRound(
 }
 
 /**
- * Builds the KTANE 10x4 Master Routing Table (Таблица 1 в начале инструкции).
- * The active bomb's casingColumn ALWAYS maps each active module's cipherPrefix to its true paragraphCode,
- * while the other 3 columns contain plausible decoy paragraphs from the same or neighboring families!
- * Rows are deliberately shuffled in a scrambled order so the Instructor must scan the table carefully.
+ * Builds the 4 × 4 × 4 (64-cell) Amino-Acid / Genetic-Codon Decoding Matrix (Таблица 1).
+ * - Left Axis: 1st cipher letter X ('A–F', 'G–M', 'N–S', 'T–Z')
+ * - Top Axis: 2nd cipher letter Y ('A–M' / 'N–Z') × S/N last-digit parity
+ * - Right Axis: trailing cipher letter H ('A–M' / 'N–Z') × Batteries ('1–2 бат.' / '3–4 бат.')
+ *
+ * Every active sector's (xBand, topCol, rightSubRow) cell holds its true paragraphCode,
+ * while inactive cells hold realistic decoy paragraphs (including sibling decoys of active modules).
  */
-export function buildBombRoutingTable(
+export function buildBombCodonTable(
   activeModules: BombModuleTemplate[],
   casing: BombCasingInfo
-): BombRoutingRow[] {
-  const activeCol = getCasingColumnIndex(casing);
-  const activeByType = new Map<BombModuleType, BombModuleTemplate>();
-  for (const m of activeModules) {
-    activeByType.set(m.type, m);
-  }
-
+): BombCodonGroup[] {
   const allParagraphs = BOMB_MODULE_TEMPLATES.map((t) => t.paragraphCode);
-  const scrambledTypes = shufflePick(ALL_BOMB_MODULE_TYPES);
 
-  return scrambledTypes.map((type) => {
-    const prefix = BOMB_SECTOR_PREFIX_LEGEND[type].prefix;
-    const familyTemplates = BOMB_MODULE_TEMPLATES.filter((t) => t.type === type);
-    const activeMod = activeByType.get(type);
-    const trueParagraph = activeMod ? activeMod.paragraphCode : familyTemplates[0].paragraphCode;
-    const siblingDecoy =
-      familyTemplates.find((t) => t.paragraphCode !== trueParagraph)?.paragraphCode ||
-      allParagraphs[0];
-
-    const otherDecoys = shufflePick(
-      allParagraphs.filter((p) => p !== trueParagraph && p !== siblingDecoy)
-    );
-
-    const cols: [string, string, string, string] = [
-      siblingDecoy,
-      otherDecoys[0] || siblingDecoy,
-      otherDecoys[1] || siblingDecoy,
-      siblingDecoy,
-    ];
-    cols[activeCol] = trueParagraph;
-
-    // Ensure at least one decoy column holds the sibling module of the exact same type for authentic KTANE misdirection!
-    const decoyIndices = [0, 1, 2, 3].filter((c) => c !== activeCol);
-    cols[decoyIndices[0]] = siblingDecoy;
-    cols[decoyIndices[1]] = otherDecoys[0] || siblingDecoy;
-    cols[decoyIndices[2]] = otherDecoys[1] || siblingDecoy;
-
+  const groups: BombCodonGroup[] = BOMB_X_BANDS.map((band) => {
+    const decoyPool = shufflePick([...allParagraphs, ...allParagraphs]);
+    let ptr = 0;
+    const nextDecoy = () => decoyPool[ptr++ % decoyPool.length];
     return {
-      cipherPrefix: prefix,
-      paragraphs: cols,
+      xBandIndex: band.index,
+      xBandLabel: band.label,
+      subRows: [
+        [nextDecoy(), nextDecoy(), nextDecoy(), nextDecoy()],
+        [nextDecoy(), nextDecoy(), nextDecoy(), nextDecoy()],
+        [nextDecoy(), nextDecoy(), nextDecoy(), nextDecoy()],
+        [nextDecoy(), nextDecoy(), nextDecoy(), nextDecoy()],
+      ],
     };
   });
+
+  // Track occupied true cells so sibling decoys never overwrite a live sector's true cell
+  const occupiedKeys = new Set<string>();
+  const activePlacements = activeModules.map((mod) => {
+    const coords = getCodonCoordinates(mod.serialTag, casing);
+    occupiedKeys.add(`${coords.xBand}:${coords.rightSubRow}:${coords.topCol}`);
+    return { mod, coords };
+  });
+
+  // First inject sibling decoys into nearby wrong-parity / wrong-battery cells for KTANE misdirection
+  for (const { mod, coords } of activePlacements) {
+    const sibling = BOMB_MODULE_TEMPLATES.find(
+      (t) => t.type === mod.type && t.paragraphCode !== mod.paragraphCode
+    );
+    if (!sibling) continue;
+    const wrongSnCol = ((coords.topCol + 2) % 4) as 0 | 1 | 2 | 3;
+    const wrongBatRow = ((coords.rightSubRow + 2) % 4) as 0 | 1 | 2 | 3;
+    if (!occupiedKeys.has(`${coords.xBand}:${coords.rightSubRow}:${wrongSnCol}`)) {
+      groups[coords.xBand].subRows[coords.rightSubRow][wrongSnCol] = sibling.paragraphCode;
+    }
+    if (!occupiedKeys.has(`${coords.xBand}:${wrongBatRow}:${coords.topCol}`)) {
+      groups[coords.xBand].subRows[wrongBatRow][coords.topCol] = sibling.paragraphCode;
+    }
+  }
+
+  // Finally stamp every active sector's true paragraphCode at its exact 3-axis coordinate
+  for (const { mod, coords } of activePlacements) {
+    groups[coords.xBand].subRows[coords.rightSubRow][coords.topCol] = mod.paragraphCode;
+  }
+
+  return groups;
 }
 
 /**

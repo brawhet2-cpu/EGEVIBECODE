@@ -61,6 +61,9 @@ export const LobbyView: React.FC<Props> = ({
     room.settings.mode === 'open_duel' ||
     room.settings.mode === 'survival_knockout';
   const noTopicsSelected = isQuizMode && enabledTasks.length === 0;
+  const connectedPlayersCount = room.players.filter((p) => p.connected).length;
+  const bombNeedsMorePlayers =
+    room.settings.mode === 'bomb_defusal' && connectedPlayersCount < 2;
 
   const topicLabel = (() => {
     if (enabledTasks.length === 0) return 'Не выбрано ни одной темы';
@@ -256,7 +259,7 @@ export const LobbyView: React.FC<Props> = ({
                 )}
                 {room.settings.mode === 'bomb_defusal' && (
                   <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
-                    <div className="text-xs text-slate-500 mb-1">Сапёрское дело</div>
+                    <div className="text-xs text-slate-500 mb-1">Сапёрское дело (от 2 игроков)</div>
                     <div className="font-semibold text-red-600 tabular-nums">
                       До {room.settings.bombStrikes} ошибок · {Math.min(5, Math.max(1, room.settings.roundsCount))} бомб
                     </div>
@@ -266,27 +269,48 @@ export const LobbyView: React.FC<Props> = ({
             )}
 
             {isHost && (
-              <div className="mt-6 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
-                <p className="text-xs text-slate-500">
-                  {noTopicsSelected
-                    ? 'Выберите хотя бы одну тему заданий ЕГЭ выше, чтобы начать игру.'
-                    : 'Участники могут выбрать своего персонажа-животное справа перед началом.'}
-                </p>
-                <button
-                  type="button"
-                  disabled={noTopicsSelected}
-                  onClick={onStartGame}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-[0_3px_0_0_#047857] transition-all cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Play className="w-4 h-4" />
-                  <span>Начать игру</span>
-                </button>
+              <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
+                {bombNeedsMorePlayers && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-amber-950 font-semibold leading-snug">
+                      Для режима «Обезвреживание бомбы» нужно минимум <strong>2 игрока</strong> (2 игрока: Сапёр + Инструктор/Математик; от 3 игроков: Сапёр, Инструктор и Математики).
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenInviteQr}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                    >
+                      Пригласить по QR
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <p className="text-xs text-slate-500">
+                    {noTopicsSelected
+                      ? 'Выберите хотя бы одну тему заданий ЕГЭ выше, чтобы начать игру.'
+                      : bombNeedsMorePlayers
+                        ? 'Подключите хотя бы ещё одного участника по коду или QR-коду, чтобы запустить игру.'
+                        : 'Участники могут выбрать своего персонажа-животное справа перед началом.'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={noTopicsSelected || bombNeedsMorePlayers}
+                    onClick={onStartGame}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-[0_3px_0_0_#047857] transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Play className="w-4 h-4" />
+                    <span>Начать игру</span>
+                  </button>
+                </div>
               </div>
             )}
 
             {!isHost && (
               <div className="mt-6 pt-4 border-t border-slate-200 text-xs text-slate-500 text-center">
-                Ожидаем, пока хост запустит игру…
+                {bombNeedsMorePlayers
+                  ? 'Для старта режима с бомбой нужен минимум ещё 1 игрок…'
+                  : 'Ожидаем, пока хост запустит игру…'}
               </div>
             )}
           </div>

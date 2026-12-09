@@ -24,16 +24,18 @@ import {
 } from './src/shared/escapeRoomData';
 import {
   BombModuleTemplate,
+  buildBombCodonTable,
   buildBombFullManual,
-  buildBombRoutingTable,
   generateBombCasing,
   selectBombModulesForRound,
 } from './src/shared/bombData';
 import {
   AccentColor,
   BombCasingInfo,
+  BombCodonGroup,
   BombManualSection,
-  BombRoutingRow,
+  BombMathNote,
+  BombRole,
   BombStatePublic,
   ChatGuessMessage,
   DrawPromptItem,
@@ -117,11 +119,14 @@ interface InternalRoom {
   // Bomb Defusal Co-op state
   usedBombModuleIds: Set<string>;
   usedBombTaskIds: Set<string>;
+  bombSapperId: string | null;
   bombExpertId: string | null;
+  bombRoles: Map<string, BombRole>;
   bombCasing: BombCasingInfo | null;
   bombModules: BombModuleTemplate[];
-  bombRoutingTable: BombRoutingRow[] | null;
+  bombCodonTable: BombCodonGroup[] | null;
   bombManual: BombManualSection[] | null;
+  bombMathNotes: Map<string, BombMathNote>;
   bombDefusedIds: Set<string>;
   bombFailedCounts: Map<string, number>;
   bombActiveModuleIndex: number;
@@ -462,40 +467,101 @@ function buildPublicStateForPlayer(room: InternalRoom, viewerId: string): RoomPu
 
   let bombStatePublic: BombStatePublic | null = null;
   if (mode === 'bomb_defusal' && !isHiddenBeforeStart) {
-    const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
-    const isExpert = viewerId === room.bombExpertId;
-    const hideBombFromExpert = isExpert && connectedCount >= 2 && room.status === 'playing';
+    const myRole: BombRole | null = room.bombRoles.get(viewerId) ?? null;
+    const rolesRecord: Record<string, BombRole> = {};
+    for (const [pid, role] of room.bombRoles.entries()) {
+      rolesRecord[pid] = role;
+    }
+    const mathNotesRecord: Record<string, BombMathNote> = {};
+    for (const [mid, note] of room.bombMathNotes.entries()) {
+      mathNotesRecord[mid] = note;
+    }
+
+    const isPlaying = room.status === 'playing';
+    const canSeeBombHardware = !isPlaying || myRole === 'sapper';
+    const canSeeManual = myRole === 'instructor' || myRole === 'instructor_math' || !isPlaying;
+    const canSeeMathPrompts =
+      !isPlaying || myRole === 'mathematician' || myRole === 'instructor_math';
+
     bombStatePublic = {
+      myRole,
+      roles: rolesRecord,
+      bombSapperId: room.bombSapperId,
       bombExpertId: room.bombExpertId,
       strikesLeft: room.bombStrikesLeft,
       maxStrikes: room.settings.bombStrikes,
       activeModuleIndex: room.bombActiveModuleIndex,
-      casing: hideBombFromExpert ? null : room.bombCasing,
-      modules: room.bombModules.map((m, idx) =>
-        hideBombFromExpert
-          ? {
-              id: m.id,
-              type: m.type,
-              serialTag: `Отсек #${idx + 1}`,
-              title: 'Скрыто от инструктора',
-              mathPrompt: 'Условия задачи скрыты от инструктора — узнайте шифр, корпус и ответ у сапёров.',
-              actions: [],
-              defused: room.bombDefusedIds.has(m.id),
-              failedAttempts: room.bombFailedCounts.get(m.id) || 0,
-            }
-          : {
-              id: m.id,
-              type: m.type,
-              serialTag: m.serialTag,
-              title: m.title,
-              mathPrompt: m.mathPrompt,
-              actions: m.actions,
-              defused: room.bombDefusedIds.has(m.id),
-              failedAttempts: room.bombFailedCounts.get(m.id) || 0,
-            }
-      ),
-      routingTable: isExpert ? room.bombRoutingTable : null,
-      manual: isExpert ? room.bombManual : null,
+      casing: canSeeBombHardware ? room.bombCasing : null,
+      modules: room.bombModules.map((m, idx) => {
+        if (!isPlaying) {
+          return {
+            id: m.id,
+            type: m.type,
+            serialTag: m.serialTag,
+            title: m.title,
+            mathPrompt: m.mathPrompt,
+            actions: m.actions,
+            defused: room.bombDefusedIds.has(m.id),
+            failedAttempts: room.bombFailedCounts.get(m.id) || 0,
+          };
+        }
+
+        if (myRole === 'sapper') {
+          // Sapper interacts with the physical bomb ONLY — zero math prompts, zero manual!
+          return {
+            id: m.id,
+            type: m.type,
+            serialTag: m.serialTag,
+            title: m.title,
+            mathPrompt: '',
+            actions: m.actions,
+            defused: room.bombDefusedIds.has(m.id),
+            failedAttempts: room.bombFailedCounts.get(m.id) || 0,
+          };
+        }
+
+        if (myRole === 'instructor') {
+          // Instructor sees ONLY the KTANE manual & masked sector progress — zero bomb, zero math prompts!
+          return {
+            id: m.id,
+            type: m.type,
+            serialTag: `Отсек #${idx + 1}`,
+            title: 'Скрыто от инструктора',
+            mathPrompt: '',
+            actions: [],
+            defused: room.bombDefusedIds.has(m.id),
+            failedAttempts: room.bombFailedCounts.get(m.id) || 0,
+          };
+        }
+
+        if (canSeeMathPrompts) {
+          // Mathematician & 2P Instructor+Mathematician see cipher + math task ONLY — zero bomb hardware!
+          return {
+            id: m.id,
+            type: m.type,
+            serialTag: m.serialTag,
+            title: `Сектор ${m.serialTag}`,
+            mathPrompt: m.mathPrompt,
+            actions: [],
+            defused: room.bombDefusedIds.has(m.id),
+            failedAttempts: room.bombFailedCounts.get(m.id) || 0,
+          };
+        }
+
+        return {
+          id: m.id,
+          type: m.type,
+          serialTag: `Отсек #${idx + 1}`,
+          title: 'Скрыто',
+          mathPrompt: '',
+          actions: [],
+          defused: room.bombDefusedIds.has(m.id),
+          failedAttempts: room.bombFailedCounts.get(m.id) || 0,
+        };
+      }),
+      codonTable: canSeeManual ? room.bombCodonTable : null,
+      manual: canSeeManual ? room.bombManual : null,
+      mathNotes: mathNotesRecord,
       lastActionText: room.bombLastActionText,
       lastActionTone: room.bombLastActionTone,
       outcome: room.bombOutcome,
@@ -835,11 +901,14 @@ function startMatch(room: InternalRoom) {
   room.escapeAlarmsFiredThisRoom = 0;
   room.questLivesLeft = room.settings.questLives;
   room.questOutcome = null;
+  room.bombSapperId = null;
   room.bombExpertId = null;
+  room.bombRoles = new Map();
   room.bombCasing = null;
   room.bombModules = [];
-  room.bombRoutingTable = null;
+  room.bombCodonTable = null;
   room.bombManual = null;
+  room.bombMathNotes = new Map();
   room.bombDefusedIds = new Set();
   room.bombFailedCounts = new Map();
   room.bombActiveModuleIndex = 0;
@@ -1048,9 +1117,30 @@ function beginRound(room: InternalRoom, roundIndex: number) {
     }
   } else if (mode === 'bomb_defusal') {
     const connected = Array.from(room.players.values()).filter((p) => p.connected);
-    const pool = connected.length > 0 ? connected : Array.from(room.players.values());
-    const expert = pool[crypto.randomInt(0, Math.max(1, pool.length))];
-    room.bombExpertId = expert ? expert.id : room.hostId;
+    const pool = shuffleArray(connected.length >= 2 ? connected : Array.from(room.players.values()));
+
+    room.bombRoles = new Map<string, BombRole>();
+    room.bombMathNotes = new Map<string, BombMathNote>();
+
+    const sapper = pool[0] || room.players.get(room.hostId);
+    room.bombSapperId = sapper ? sapper.id : room.hostId;
+
+    if (pool.length <= 1) {
+      if (sapper) room.bombRoles.set(sapper.id, 'sapper');
+      room.bombExpertId = room.bombSapperId;
+    } else if (pool.length === 2) {
+      room.bombRoles.set(pool[0].id, 'sapper');
+      room.bombRoles.set(pool[1].id, 'instructor_math');
+      room.bombExpertId = pool[1].id;
+    } else {
+      room.bombRoles.set(pool[0].id, 'sapper');
+      room.bombRoles.set(pool[1].id, 'instructor');
+      room.bombExpertId = pool[1].id;
+      for (let i = 2; i < pool.length; i++) {
+        room.bombRoles.set(pool[i].id, 'mathematician');
+      }
+    }
+
     if (room.usedBombModuleIds.size > 16) {
       room.usedBombModuleIds.clear();
     }
@@ -1060,7 +1150,7 @@ function beginRound(room: InternalRoom, roundIndex: number) {
       room.usedBombTaskIds
     );
     room.bombCasing = generateBombCasing();
-    room.bombRoutingTable = buildBombRoutingTable(room.bombModules, room.bombCasing);
+    room.bombCodonTable = buildBombCodonTable(room.bombModules, room.bombCasing);
     room.bombManual = buildBombFullManual(room.bombModules, room.bombCasing);
     room.bombDefusedIds = new Set();
     room.bombFailedCounts = new Map();
@@ -1069,11 +1159,15 @@ function beginRound(room: InternalRoom, roundIndex: number) {
     room.bombLastActionText = null;
     room.bombLastActionTone = null;
     room.bombOutcome = 'active';
+
+    const sapperName = pool[0]?.name ?? 'Сапёр';
+    const expertName = pool[1]?.name ?? 'Инструктор';
+    const mathCount = Math.max(0, pool.length - 2);
     addSystemMessage(
       room,
-      pool.length <= 1
-        ? `💣 Бомба #${roundIndex + 1} (${room.bombModules.length} отсеков). Сверьте шифры и корпус бомбы по Таблице 1 и Таблице 2 в руководстве!`
-        : `💣 Бомба #${roundIndex + 1} (${room.bombModules.length} отсеков)! Секретное руководство выдано только инструктору ${expert?.name ?? 'Эксперту'}.`
+      pool.length === 2
+        ? `💣 Бомба #${roundIndex + 1} (${room.bombModules.length} отсеков)! Сапёр: ${sapperName} · Инструктор + Математик: ${expertName}.`
+        : `💣 Бомба #${roundIndex + 1} (${room.bombModules.length} отсеков)! Сапёр: ${sapperName} · Инструктор: ${expertName} · Математики: ${mathCount}.`
     );
   }
 
@@ -1635,11 +1729,14 @@ async function startServer() {
           questOutcome: null,
           usedBombModuleIds: new Set(),
           usedBombTaskIds: new Set(),
+          bombSapperId: null,
           bombExpertId: null,
+          bombRoles: new Map(),
           bombCasing: null,
           bombModules: [],
-          bombRoutingTable: null,
+          bombCodonTable: null,
           bombManual: null,
+          bombMathNotes: new Map(),
           bombDefusedIds: new Set(),
           bombFailedCounts: new Map(),
           bombActiveModuleIndex: 0,
@@ -1783,6 +1880,16 @@ async function startServer() {
       }
 
       if (event === 'game:start' && isHost) {
+        if (room.settings.mode === 'bomb_defusal') {
+          const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
+          if (connectedCount < 2) {
+            sendToPlayer(player, 'room:error', {
+              message:
+                'Для режима «Обезвреживание бомбы» нужно минимум 2 игрока. Пригласите участников по коду или QR-коду!',
+            });
+            return;
+          }
+        }
         startMatch(room);
         return;
       }
@@ -1848,11 +1955,14 @@ async function startServer() {
         room.escapeAlarmsFiredThisRoom = 0;
         room.questLivesLeft = room.settings.questLives;
         room.questOutcome = null;
+        room.bombSapperId = null;
         room.bombExpertId = null;
+        room.bombRoles = new Map();
         room.bombCasing = null;
         room.bombModules = [];
-        room.bombRoutingTable = null;
+        room.bombCodonTable = null;
         room.bombManual = null;
+        room.bombMathNotes = new Map();
         room.bombDefusedIds = new Set();
         room.bombFailedCounts = new Map();
         room.bombActiveModuleIndex = 0;
@@ -2428,6 +2538,7 @@ async function startServer() {
       // CO-OP BOMB DEFUSAL MODE
       if (room.settings.mode === 'bomb_defusal') {
         if (event === 'bomb:select_module') {
+          if (player.id !== room.bombSapperId) return;
           const idx = Number(data.index);
           if (!Number.isInteger(idx) || idx < 0 || idx >= room.bombModules.length) return;
           room.bombActiveModuleIndex = idx;
@@ -2435,10 +2546,43 @@ async function startServer() {
           return;
         }
 
+        if (event === 'bomb:submit_math_note') {
+          const role = room.bombRoles.get(player.id);
+          if (role !== 'mathematician' && role !== 'instructor_math') return;
+          const moduleId = String(data.moduleId || '');
+          const cleanAnswer = String(data.answer ?? '')
+            .trim()
+            .replace(/\s+/g, ' ')
+            .slice(0, 24);
+          if (!cleanAnswer) return;
+          const mod = room.bombModules.find((m) => m.id === moduleId);
+          if (!mod) return;
+
+          room.bombMathNotes.set(mod.id, {
+            moduleId: mod.id,
+            serialTag: mod.serialTag,
+            answer: cleanAnswer,
+            authorName: player.name,
+            timestamp: Date.now(),
+          });
+
+          room.messages.push({
+            id: generateId('msg'),
+            playerId: player.id,
+            playerName: player.name,
+            playerColor: player.color,
+            text: `🧮 [${mod.serialTag}] Ответ: ${cleanAnswer}`,
+            isCorrect: false,
+            timestamp: Date.now(),
+          });
+          if (room.messages.length > 60) room.messages = room.messages.slice(-60);
+          broadcastRoomState(room);
+          return;
+        }
+
         if (event === 'bomb:action') {
-          const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
-          // In multiplayer (>= 2 players), the Manual Expert guides Operators verbally/in chat and does not disarm hardware directly
-          if (connectedPlayers.length >= 2 && player.id === room.bombExpertId) {
+          // Only the designated Sapper can physically touch and disarm the bomb!
+          if (player.id !== room.bombSapperId) {
             return;
           }
           const moduleId = String(data.moduleId || '');
