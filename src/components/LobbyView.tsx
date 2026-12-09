@@ -9,7 +9,10 @@ import {
   Check,
   SlidersHorizontal,
   Sparkles,
+  Link2,
+  Maximize2,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { AnimalId, getAnimalMeta } from '../shared/animals';
 import { RoomPublicState, RoomSettings, isQuestMode } from '../shared/types';
 import { ACCENT_TOKENS, GAME_MODES_META } from '../utils/theme';
@@ -17,6 +20,7 @@ import { EGE_TASK_CATEGORIES } from '../shared/egeData';
 import { RoomSettingsEditor, getEffectiveTopicSelection } from './RoomSettingsEditor';
 import { AnimalAvatar } from './AnimalAvatar';
 import { AnimalPicker } from './AnimalPicker';
+import { buildRoomInviteUrl } from './RoomInviteQrModal';
 
 interface Props {
   room: RoomPublicState;
@@ -27,6 +31,7 @@ interface Props {
   onStartGame: () => void;
   onKickPlayer: (targetId: string) => void;
   onSendChat: (text: string) => void;
+  onOpenInviteQr: () => void;
 }
 
 export const LobbyView: React.FC<Props> = ({
@@ -38,9 +43,12 @@ export const LobbyView: React.FC<Props> = ({
   onStartGame,
   onKickPlayer,
   onSendChat,
+  onOpenInviteQr,
 }) => {
   const [chatText, setChatText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const inviteUrl = buildRoomInviteUrl(room.code);
 
   const me = room.players.find((p) => p.id === playerId);
   const modeMeta = GAME_MODES_META[room.settings.mode];
@@ -97,6 +105,16 @@ export const LobbyView: React.FC<Props> = ({
     }
   };
 
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatText.trim()) return;
@@ -108,8 +126,8 @@ export const LobbyView: React.FC<Props> = ({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left 8 cols: Dark Arena Banner + Layered Settings Sheet */}
       <div className="lg:col-span-8 space-y-6">
-        <div className="bg-arena-dark rounded-2xl border border-slate-800 text-white p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+        <div className="bg-arena-dark rounded-2xl border border-slate-800 text-white p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="min-w-0">
             <div className="text-xs font-semibold text-blue-300 mb-1">
               Лобби ожидания · {modeMeta.subtitle}
             </div>
@@ -117,22 +135,61 @@ export const LobbyView: React.FC<Props> = ({
             <p className="mt-1 text-sm text-slate-300">{modeMeta.description}</p>
           </div>
 
-          <div className="shrink-0 flex flex-col items-start sm:items-end gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Код входа
-            </span>
+          <div className="shrink-0 flex items-center gap-3.5">
+            {/* Inline scannable QR code (click to open large classroom modal) */}
             <button
               type="button"
-              onClick={copyCode}
-              className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 text-white font-mono text-xl font-bold tracking-[0.2em] transition-colors cursor-pointer"
+              onClick={onOpenInviteQr}
+              title="Нажмите, чтобы увеличить QR-код приглашения"
+              className="group relative p-2 rounded-xl bg-white border-2 border-slate-200 hover:border-blue-400 shadow-md transition-all cursor-pointer shrink-0"
             >
-              <span>{room.code}</span>
-              {copied ? (
-                <Check className="w-4 h-4 text-emerald-400" />
-              ) : (
-                <Copy className="w-4 h-4 text-slate-400" />
-              )}
+              <QRCodeSVG
+                value={inviteUrl}
+                size={76}
+                level="M"
+                bgColor="#FFFFFF"
+                fgColor="#0F172A"
+                includeMargin={false}
+              />
+              <span className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white border-2 border-slate-900 flex items-center justify-center shadow">
+                <Maximize2 className="w-3 h-3" />
+              </span>
             </button>
+
+            <div className="flex flex-col items-start gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Код входа
+              </span>
+              <button
+                type="button"
+                onClick={copyCode}
+                className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 text-white font-mono text-xl font-bold tracking-[0.2em] transition-colors cursor-pointer"
+              >
+                <span>{room.code}</span>
+                {copied ? (
+                  <Check className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <Copy className="w-4 h-4 text-slate-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={copyLink}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors cursor-pointer"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-300">Ссылка скопирована</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Скопировать ссылку</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 

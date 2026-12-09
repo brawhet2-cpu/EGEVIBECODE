@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Volume2, VolumeX, LogOut } from 'lucide-react';
+import { Volume2, VolumeX, LogOut, QrCode } from 'lucide-react';
 import { RoomSettings, isCoopMode, isQuestMode } from './shared/types';
 import { useRoomSocket } from './hooks/useRoomSocket';
 import { HomeView } from './components/HomeView';
@@ -9,6 +9,7 @@ import { HostControlsBar } from './components/HostControlsBar';
 import { LeaderboardPanel } from './components/LeaderboardPanel';
 import { CharacterRosterPanel } from './components/CharacterRosterPanel';
 import { LobbyView } from './components/LobbyView';
+import { RoomInviteQrModal } from './components/RoomInviteQrModal';
 import { CountdownView } from './components/CountdownView';
 import { ResultsView } from './components/ResultsView';
 import { SpeedQuizView } from './components/modes/SpeedQuizView';
@@ -45,6 +46,7 @@ export default function App() {
     skipModePicker: boolean;
   } | null>(null);
   const [joinModalOpen, setJoinModalOpen] = useState(false);
+  const [inviteQrOpen, setInviteQrOpen] = useState(false);
   const [urlRoomCode, setUrlRoomCode] = useState('');
   const [muted, setMuted] = useState(false);
 
@@ -58,11 +60,13 @@ export default function App() {
     }
   }, []);
 
-  // Close modals automatically once room is joined
+  // Close modals automatically once room is joined or left
   useEffect(() => {
     if (room) {
       setCreatePreset(null);
       setJoinModalOpen(false);
+    } else {
+      setInviteQrOpen(false);
     }
   }, [room]);
 
@@ -152,6 +156,15 @@ export default function App() {
             )}
             <button
               type="button"
+              onClick={() => setInviteQrOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-700/70 bg-blue-950/60 hover:bg-blue-900/70 text-blue-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Показать QR-код приглашения"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">QR-код</span>
+            </button>
+            <button
+              type="button"
               onClick={toggleMute}
               className="p-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
               title={muted ? 'Включить звук' : 'Выключить звук'}
@@ -192,6 +205,7 @@ export default function App() {
             onStartGame={handleStartGame}
             onKickPlayer={(targetId) => send('player:kick', { targetId })}
             onSendChat={(text) => send('chat:send', { text })}
+            onOpenInviteQr={() => setInviteQrOpen(true)}
           />
         )}
 
@@ -356,6 +370,14 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {inviteQrOpen && (
+        <RoomInviteQrModal
+          roomCode={room.code}
+          modeTitle={modeMeta.title}
+          onClose={() => setInviteQrOpen(false)}
+        />
+      )}
     </div>
   );
 }
