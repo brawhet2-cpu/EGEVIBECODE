@@ -116,6 +116,7 @@ interface InternalRoom {
   questOutcome: 'active' | 'victory' | 'failed' | null;
   // Bomb Defusal Co-op state
   usedBombModuleIds: Set<string>;
+  usedBombTaskIds: Set<string>;
   bombExpertId: string | null;
   bombCasing: BombCasingInfo | null;
   bombModules: BombModuleTemplate[];
@@ -1055,11 +1056,12 @@ function beginRound(room: InternalRoom, roundIndex: number) {
     }
     room.bombModules = selectBombModulesForRound(
       room.settings.bombSectorsCount,
-      room.usedBombModuleIds
+      room.usedBombModuleIds,
+      room.usedBombTaskIds
     );
     room.bombCasing = generateBombCasing();
     room.bombRoutingTable = buildBombRoutingTable(room.bombModules, room.bombCasing);
-    room.bombManual = buildBombFullManual(room.bombCasing);
+    room.bombManual = buildBombFullManual(room.bombModules, room.bombCasing);
     room.bombDefusedIds = new Set();
     room.bombFailedCounts = new Map();
     room.bombActiveModuleIndex = 0;
@@ -1632,6 +1634,7 @@ async function startServer() {
           questLivesLeft: settings.questLives,
           questOutcome: null,
           usedBombModuleIds: new Set(),
+          usedBombTaskIds: new Set(),
           bombExpertId: null,
           bombCasing: null,
           bombModules: [],

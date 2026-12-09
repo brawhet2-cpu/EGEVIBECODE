@@ -7,6 +7,11 @@ import {
   BombModuleType,
   BombRoutingRow,
 } from './types';
+import {
+  BOMB_MATH_TASK_BANK,
+  BombMathTask,
+  generateProceduralBombTask,
+} from './bombMathBank';
 
 export interface BombModuleTemplate {
   id: string;
@@ -609,13 +614,153 @@ export function generateBombCasing(): BombCasingInfo {
   };
 }
 
+function buildManualInstructionForAction(
+  type: BombModuleType,
+  act: BombActionOption
+): string {
+  switch (type) {
+    case 'wires':
+      return act.label;
+    case 'button': {
+      const low = act.label.toLowerCase();
+      const capMatch = act.label.match(/«([^»]+)»/);
+      const cap = capMatch ? `«${capMatch[1]}»` : act.label;
+      const colorWord: Record<NonNullable<BombActionOption['color']>, string> = {
+        red: 'красную',
+        blue: 'синюю',
+        amber: 'жёлтую',
+        emerald: 'зелёную',
+        slate: 'серую',
+      };
+      const cw = act.color ? `${colorWord[act.color]} ` : '';
+      if (low.includes('дважды')) return `Дважды нажать ${cw}кнопку ${cap}`;
+      if (low.includes('зажать')) return `Зажать ${cw}кнопку ${cap} (1 сек)`;
+      return `Нажать ${cw}кнопку ${cap}`;
+    }
+    case 'switches':
+      return `Поднять ${act.label.toLowerCase()} ${act.sublabel || ''}`.trim();
+    case 'dial':
+      return `Повернуть вентиль в ${act.label}`;
+    case 'symbols':
+      return `Ввести пару символов: ${act.label}`;
+    case 'keypad':
+      return `Ввести сервисный код ${act.symbol || act.id.replace(/^kp_/, '')}`;
+    case 'sliders':
+      return `Выставить ползунки ${act.label}`;
+    case 'fuse':
+      return act.label;
+    case 'frequency':
+      return `Настроить глушилку на ${act.label}`;
+    case 'valve': {
+      const gas = act.label.replace(/^Стравить\s+контур\s+/i, '');
+      return `Открыть клапан сброса ${gas}${act.sublabel ? ` (${act.sublabel})` : ''}`;
+    }
+  }
+}
+
+function generateFreshKeypadActions(): BombActionOption[] {
+  const codes = new Set<number>();
+  while (codes.size < 4) {
+    codes.add(102 + Math.floor(Math.random() * 885));
+  }
+  const sorted = Array.from(codes).sort((a, b) => a - b);
+  const colors: Array<NonNullable<BombActionOption['color']>> = ['blue', 'emerald', 'amber', 'red'];
+  const lines = ['Контур α', 'Контур β', 'Контур γ', 'Контур δ'];
+  return sorted.map((code, idx) => ({
+    id: `kp_${code}`,
+    label: `Код ${code}`,
+    symbol: String(code),
+    color: colors[idx],
+    sublabel: lines[idx],
+  }));
+}
+
+function buildSynchronizedManualRules(
+  type: BombModuleType,
+  actions: BombActionOption[],
+  correctActionId: string,
+  trueAnswer: number
+): BombManualRule[] {
+  const safeTrue = Math.max(2, Math.round(trueAnswer));
+  const candidateOffsets = shufflePick([-4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const decoyKeys: number[] = [];
+  for (const delta of candidateOffsets) {
+    if (decoyKeys.length >= actions.length - 1) break;
+    const candidate = safeTrue + delta;
+    if (candidate >= 2 && candidate !== safeTrue && !decoyKeys.includes(candidate)) {
+      decoyKeys.push(candidate);
+    }
+  }
+  let extra = safeTrue + 9;
+  while (decoyKeys.length < actions.length - 1) {
+    if (!decoyKeys.includes(extra) && extra !== safeTrue) {
+      decoyKeys.push(extra);
+    }
+    extra += 2;
+  }
+
+  let decoyIdx = 0;
+  const rules: BombManualRule[] = actions.map((act) => {
+    const key = act.id === correctActionId ? safeTrue : decoyKeys[decoyIdx++];
+    return {
+      answerKey: String(key),
+      instruction: buildManualInstructionForAction(type, act),
+    };
+  });
+
+  return rules.sort((a, b) => Number(a.answerKey) - Number(b.answerKey));
+}
+
+function pickDiverseUnusedBombTasks(
+  count: number,
+  usedMathTaskIds?: Set<string>
+): BombMathTask[] {
+  const used = usedMathTaskIds ?? new Set<string>();
+  const available = shufflePick(BOMB_MATH_TASK_BANK.filter((t) => !used.has(t.id)));
+  const picked: BombMathTask[] = [];
+  const topicsUsedInRound = new Set<string>();
+
+  // Pass 1: maximize topic diversity within the same bomb
+  for (const task of available) {
+    if (picked.length >= count) break;
+    if (!topicsUsedInRound.has(task.topic)) {
+      picked.push(task);
+      topicsUsedInRound.add(task.topic);
+      used.add(task.id);
+    }
+  }
+
+  // Pass 2: fill any remaining slots from unused curated tasks
+  for (const task of available) {
+    if (picked.length >= count) break;
+    if (!used.has(task.id)) {
+      picked.push(task);
+      used.add(task.id);
+    }
+  }
+
+  // Pass 3: procedural ЕГЭ task fallback so tasks NEVER repeat even after 64+ sectors!
+  let genCounter = used.size + 1;
+  while (picked.length < count) {
+    const proc = generateProceduralBombTask(genCounter++);
+    if (!used.has(proc.id)) {
+      picked.push(proc);
+      used.add(proc.id);
+    }
+  }
+
+  return picked;
+}
+
 /**
  * Generates a diverse set of bomb sectors for a round (mixing up to 10 unique compartment types).
- * Each spawned sector receives a fresh complex ordnance cipher like "VX-418-K" so players cannot memorize!
+ * Assigns each sector a fresh, non-repeating ЕГЭ math task, a randomized correct hardware action,
+ * fresh keypad PINs, a fresh complex cipher (e.g. "VX-418-K"), and dynamically synchronized manualRules!
  */
 export function selectBombModulesForRound(
   requestedCount = 0,
-  usedTemplateIds?: Set<string>
+  usedTemplateIds?: Set<string>,
+  usedMathTaskIds?: Set<string>
 ): BombModuleTemplate[] {
   const targetCount =
     requestedCount === 0
@@ -623,6 +768,7 @@ export function selectBombModulesForRound(
       : Math.min(10, Math.max(3, Math.floor(requestedCount)));
 
   const typesOrder = shufflePick(ALL_BOMB_MODULE_TYPES);
+  const freshTasks = pickDiverseUnusedBombTasks(targetCount, usedMathTaskIds);
   const chosen: BombModuleTemplate[] = [];
 
   for (const t of typesOrder) {
@@ -633,14 +779,34 @@ export function selectBombModulesForRound(
       : candidates;
     const pool = fresh.length > 0 ? fresh : candidates;
     const pick = shufflePick(pool)[0];
-    if (pick) {
+    const task = freshTasks[chosen.length];
+
+    if (pick && task) {
       usedTemplateIds?.add(pick.id);
       const prefix = BOMB_SECTOR_PREFIX_LEGEND[t].prefix;
       const num = 100 + Math.floor(Math.random() * 899);
       const suffix = SUFFIX_LETTERS[Math.floor(Math.random() * SUFFIX_LETTERS.length)];
+
+      // Fresh randomized PINs for keypad sectors, standard physical hardware actions for others
+      const actions = t === 'keypad' ? generateFreshKeypadActions() : pick.actions;
+      // Randomize which of the 4 hardware actions is the winning solution for this round!
+      const correctAction = shufflePick(actions)[0];
+      const synchronizedRules = buildSynchronizedManualRules(
+        t,
+        actions,
+        correctAction.id,
+        task.answer
+      );
+
       chosen.push({
         ...pick,
         serialTag: `${prefix}-${num}-${suffix}`,
+        mathPrompt: task.prompt,
+        answerKey: String(task.answer),
+        correctActionId: correctAction.id,
+        explanation: task.explanation,
+        actions,
+        manualRules: synchronizedRules,
       });
     }
   }
@@ -703,11 +869,19 @@ export function buildBombRoutingTable(
 
 /**
  * Builds the COMPLETE 20-paragraph KTANE Field Manual sorted numerically by paragraphCode (§ 14 .. § 96).
- * Every rule's answerKey is shifted by the bomb's lit indicator offset (SIG=0, CAR=+1, FRK=-1, BOB=+2),
- * so the Instructor must BOTH decode the paragraph in Table 1 AND apply Table 2's indicator adjustment!
+ * Active modules inject their dynamically synchronized rules (matching their fresh non-repeating math tasks
+ * and randomized correct actions), while inactive decoy paragraphs receive fresh plausible randomized rules.
+ * Every rule's answerKey is shifted by the bomb's lit indicator offset (SIG=0, CAR=+1, FRK=-1, BOB=+2).
  */
-export function buildBombFullManual(casing: BombCasingInfo): BombManualSection[] {
+export function buildBombFullManual(
+  activeModules: BombModuleTemplate[],
+  casing: BombCasingInfo
+): BombManualSection[] {
   const offset = getIndicatorOffset(casing.indicator);
+  const activeById = new Map<string, BombModuleTemplate>();
+  for (const mod of activeModules) {
+    activeById.set(mod.id, mod);
+  }
 
   return [...BOMB_MODULE_TEMPLATES]
     .sort((a, b) => {
@@ -715,18 +889,34 @@ export function buildBombFullManual(casing: BombCasingInfo): BombManualSection[]
       const nb = parseInt(b.paragraphCode.replace(/\D/g, ''), 10) || 0;
       return na - nb;
     })
-    .map((tpl) => ({
-      paragraphCode: tpl.paragraphCode,
-      moduleId: tpl.id,
-      type: tpl.type,
-      title: tpl.title,
-      rules: tpl.manualRules.map((rule) => {
-        const numeric = Number(rule.answerKey);
-        const shiftedKey = Number.isFinite(numeric) ? String(numeric + offset) : rule.answerKey;
-        return {
-          answerKey: shiftedKey,
-          instruction: rule.instruction,
-        };
-      }),
-    }));
+    .map((tpl) => {
+      const liveMod = activeById.get(tpl.id);
+      let baseRules: BombManualRule[];
+      if (liveMod) {
+        baseRules = liveMod.manualRules;
+      } else {
+        const decoyActions = tpl.type === 'keypad' ? generateFreshKeypadActions() : tpl.actions;
+        baseRules = buildSynchronizedManualRules(
+          tpl.type,
+          decoyActions,
+          decoyActions[0].id,
+          4 + Math.floor(Math.random() * 14)
+        );
+      }
+
+      return {
+        paragraphCode: tpl.paragraphCode,
+        moduleId: tpl.id,
+        type: tpl.type,
+        title: tpl.title,
+        rules: baseRules.map((rule) => {
+          const numeric = Number(rule.answerKey);
+          const shiftedKey = Number.isFinite(numeric) ? String(numeric + offset) : rule.answerKey;
+          return {
+            answerKey: shiftedKey,
+            instruction: rule.instruction,
+          };
+        }),
+      };
+    });
 }
